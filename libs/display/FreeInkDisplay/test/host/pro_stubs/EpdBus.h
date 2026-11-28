@@ -2,16 +2,21 @@
 #include <Arduino.h>
 
 #include <cassert>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <cstdint>
 #include <vector>
 namespace freeink {
 enum class BusyPolarity : uint8_t { ActiveHigh, ActiveLow, X3TwoPhase, UcIdleHigh, ActiveLowReady };
 struct EpdPins {
   int8_t sclk, mosi, cs, dc, rst, busy, powerEnable = -1;
 };
+class X3BandTransfer;
 class EpdBus {
+#if CONFIG_IDF_TARGET_ESP32C3
+  friend class RustPanelDriver;
+  X3BandTransfer* _textTransfer = nullptr;
+#endif
  public:
   struct Write {
     uint8_t command;

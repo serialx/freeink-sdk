@@ -149,7 +149,9 @@ void EpdBus::begin(const EpdPins& pins, uint32_t spiHz, BusyPolarity busy, int8_
   createPmLocks();
   NoLightSleepLockGuard noLightSleepLock(*this);
   _pins = pins;
+#if !CONFIG_IDF_TARGET_ESP32C3
   _spiHz = spiHz;
+#endif
   _busy = busy;
   _coCs = coCs;
   _spi = SPISettings(spiHz, MSBFIRST, SPI_MODE0);
@@ -475,15 +477,14 @@ void EpdBus::waitRefreshComplete(const char* tag) {
 }
 
 void EpdBus::sendPlaneFlipped(uint8_t ramCmd, const uint8_t* plane, uint16_t height, uint16_t widthBytes) {
-  cmd(ramCmd);  // own CS pulse
+  cmd(ramCmd);            // own CS pulse
   auto txn = beginTxn();  // single CS-low burst for the whole plane
   for (int y = static_cast<int>(height) - 1; y >= 0; y--) {
     txn.writeBytes(plane + static_cast<uint32_t>(y) * widthBytes, widthBytes);
   }
 }
 
-void EpdBus::sendPlaneFlippedInverted(uint8_t ramCmd, const uint8_t* plane, uint16_t height,
-                                      uint16_t widthBytes) {
+void EpdBus::sendPlaneFlippedInverted(uint8_t ramCmd, const uint8_t* plane, uint16_t height, uint16_t widthBytes) {
   // Streams ~plane[i] row-reversed without a host-side copy of the inverted
   // frame (the C3 boards have no RAM to spare for one). Same single CS-low
   // burst contract as sendPlaneFlipped().

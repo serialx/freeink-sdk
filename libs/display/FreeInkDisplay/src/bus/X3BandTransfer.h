@@ -15,8 +15,7 @@ namespace freeink {
 // One active UC8253 render. The caller owns the Arduino SPI transaction through drain().
 class X3BandTransfer {
  public:
-  X3BandTransfer(void* state, XpDisplaySource* pixels) : panelState(state), source(pixels) {}
-  void* const panelState;
+  explicit X3BandTransfer(XpDisplaySource* pixels) : source(pixels) {}
   XpDisplaySource* const source;
   void prepare();
   void release();

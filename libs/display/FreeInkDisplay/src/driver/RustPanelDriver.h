@@ -4,15 +4,14 @@
 
 #include "PanelDriver.h"
 namespace freeink {
-class X3BandTransfer;
 class RustPanelDriver : public PanelDriver {
  public:
 #if defined(XP_STRIP_RENDER) && XP_STRIP_RENDER
   bool setFrameSource(XpDisplaySource* source) override;
 #endif
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
-  void abandonResidentText();
-  bool setResidentTextSource(XpDisplaySource* source);
+  void abandonResidentText(EpdBus& bus);
+  bool setResidentTextSource(EpdBus& bus, XpDisplaySource* source);
 #endif
   RustPanelDriver(uint32_t controller, void* storage, uint32_t storageSize, uint32_t variant, const void* config,
                   uint32_t configSize);
@@ -72,23 +71,10 @@ class RustPanelDriver : public PanelDriver {
   XpDisplayRequest request(uint32_t operation) const;
   uint32_t invoke(EpdBus* bus, const XpDisplayRequest& request) const;
   uint32_t invoke(EpdBus* bus, uint32_t operation) const;
-#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
-  enum class Presentation : uint8_t { Buffered, Resident };
-  union {
-    void* storage_ = nullptr;
-    X3BandTransfer* transfer_;
-  };
-  void* panelState() const;
-#else
   void* storage_ = nullptr;
-  void* panelState() const { return storage_; }
-#endif
   uint16_t width_ = 0;
   uint16_t height_ = 0;
   uint8_t controller_ = 0;
-#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
-  Presentation presentation_ = Presentation::Buffered;
-#endif
 };
 PanelDriver& uc8253X3Driver();
 PanelDriver& ssd1677Driver();

@@ -9,12 +9,14 @@
 
 #include <Arduino.h>
 #include <SPI.h>
+
 #include <utility>
 #if defined(ARDUINO) && defined(CONFIG_PM_ENABLE) && CONFIG_PM_ENABLE
 #include <esp_pm.h>
 #endif
 
 namespace freeink {
+class X3BandTransfer;
 
 // BUSY line conventions differ by controller family.
 enum class BusyPolarity : uint8_t {
@@ -49,7 +51,7 @@ class EpdBus {
   // Use around non-SPI panel control sequences that must not be paused by light sleep.
   esp_pm_lock_handle_t _noLightSleepLock = nullptr;
 
-  template <esp_pm_lock_handle_t EpdBus::*Lock>
+  template <esp_pm_lock_handle_t EpdBus::* Lock>
   class PmLockGuard {
    public:
     PmLockGuard() = default;
@@ -208,7 +210,15 @@ class EpdBus {
   void fillPlane(uint8_t ramCmd, uint8_t fillByte, uint16_t height, uint16_t widthBytes);
 
   const EpdPins& pins() const { return _pins; }
-  uint32_t spiHz() const { return _spiHz; }
+  uint32_t spiHz() const {
+#if CONFIG_IDF_TARGET_ESP32C3 && defined(ARDUINO)
+    return _spi._clock;
+#elif CONFIG_IDF_TARGET_ESP32C3
+    return _spi.clock;
+#else
+    return _spiHz;
+#endif
+  }
   BusyPolarity busyPolarity() const { return _busy; }
 
  private:
@@ -231,9 +241,19 @@ class EpdBus {
   [[nodiscard]] Transaction transaction();
 
   EpdPins _pins{-1, -1, -1, -1, -1, -1};
+#if CONFIG_IDF_TARGET_ESP32C3
+  SPISettings _spi{20000000, MSBFIRST, SPI_MODE0};
+#else
   SPISettings _spi;
+#endif
   BusyPolarity _busy = BusyPolarity::ActiveHigh;
+#if CONFIG_IDF_TARGET_ESP32C3
+  friend class RustPanelDriver;
+  // Only the render owner sets or reads this while it owns the panel bus.
+  X3BandTransfer* _textTransfer = nullptr;
+#else
   uint32_t _spiHz = 20000000;
+#endif
   int8_t _coCs = -1;
 };
 
