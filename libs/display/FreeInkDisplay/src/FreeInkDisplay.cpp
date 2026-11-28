@@ -1182,3 +1182,15 @@ bool freeink::FreeInkDisplay::setFrameSource(XpDisplaySource* source) {
   return _driver && _driver->setFrameSource(source);
 }
 #endif
+
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+bool freeink::FreeInkDisplay::setResidentTextSource(XpDisplaySource* source) {
+  if (_panelSel != PanelSel::X3 || !_driver) return false;
+  syncPendingAsync();
+  return static_cast<RustPanelDriver*>(_driver)->setResidentTextSource(source);
+}
+void freeink::FreeInkDisplay::abandonResidentText() {
+  // Both X3 selections use RustPanelDriver; only a resident UC8253 has a transfer.
+  if (_panelSel == PanelSel::X3 && _driver) static_cast<RustPanelDriver*>(_driver)->abandonResidentText();
+}
+#endif

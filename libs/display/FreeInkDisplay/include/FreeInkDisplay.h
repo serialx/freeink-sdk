@@ -1,5 +1,7 @@
 #pragma once
-#if defined(XP_STRIP_RENDER) && XP_STRIP_RENDER
+#include <Arduino.h>
+#include <PanelDrivers.h>
+#if (defined(XP_STRIP_RENDER) && XP_STRIP_RENDER) || (FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3)
 #include <xp_display.h>
 #endif
 
@@ -33,6 +35,11 @@ class FreeInkDisplay {
   // Freeze the scene across replays. Fallible painters must retain a complete
   // framebuffer fallback; callbacks may use SD only after the display releases CS.
   bool setFrameSource(XpDisplaySource* source);
+#endif
+
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  bool setResidentTextSource(XpDisplaySource* source);
+  void abandonResidentText();
 #endif
 
   // Legacy pin arguments are retained for source compatibility. begin() uses

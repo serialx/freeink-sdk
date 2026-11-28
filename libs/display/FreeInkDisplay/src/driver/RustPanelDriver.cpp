@@ -2,6 +2,8 @@
 
 #include <BoardConfig.h>
 #include <esp_heap_caps.h>
+
+#include "../bus/X3BandTransfer.h"
 #if __has_include(<esp_rom_sys.h>)
 #include <esp_rom_sys.h>
 #endif
@@ -200,6 +202,10 @@ const XpDisplayUltraChipConfig& ultraConfig(uint32_t controller) {
 struct BusContext {
   EpdBus* bus;
   EpdBus::Transaction transaction;
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  X3BandTransfer* transfer = nullptr;
+  bool grayBand = false;
+#endif
 };
 BusContext& context(void* p) { return *static_cast<BusContext*>(p); }
 const char* waitTag(uint32_t tag) {
@@ -372,7 +378,16 @@ XpDisplayBus busTable(BusContext& ctx) {
   return {XP_DISPLAY_BUS_VERSION,
           sizeof(XpDisplayBus),
           &ctx,
-          [](void* p, uint8_t v) { context(p).bus->cmd(v); },
+          [](void* p, uint8_t v) {
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+            if (context(p).grayBand && context(p).transfer->grayBus) {
+              context(p).transfer->trailingCommand = v;
+              context(p).transfer->trailingPending = true;
+              return;
+            }
+#endif
+            context(p).bus->cmd(v);
+          },
           [](void* p, uint8_t v) { context(p).bus->data(v); },
           [](void* p, const uint8_t* d, uint16_t n) { context(p).bus->data(d, n); },
           [](void* p, uint8_t v, const uint8_t* d, uint16_t n) { context(p).bus->cmdData(v, d, n); },
@@ -444,6 +459,15 @@ XpDisplayBus busTable(BusContext& ctx) {
               return XP_DISPLAY_UNSUPPORTED;
             auto& bus = *context(p).bus;
             bus.cmd(command);
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+            if (context(p).grayBand) {
+              context(p).transfer->grayTransaction = bus.beginTxn();
+              context(p).transfer->grayBus = &bus;
+              if (context(p).transfer->write(bus, data, length)) return XP_DISPLAY_OK;
+              context(p).transfer->finishGray();
+              return XP_DISPLAY_INVALID;
+            }
+#endif
             auto transaction = bus.beginTxn();
             const uint32_t rows = length / stride;
             for (uint32_t row = 0; row < rows; ++row) {
@@ -454,6 +478,18 @@ XpDisplayBus busTable(BusContext& ctx) {
           }};
 }
 }  // namespace
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+void* RustPanelDriver::panelState() const {
+  return presentation_ == Presentation::Resident ? transfer_->panelState : storage_;
+}
+void RustPanelDriver::abandonResidentText() {
+  if (presentation_ == Presentation::Resident) transfer_->abortSource();
+}
+extern "C" bool freeink_x3_reverse_band(void* p, const uint8_t* data, size_t size) {
+  auto& ctx = context(p);
+  return ctx.transfer && ctx.transfer->write(*ctx.bus, data, size);
+}
+#endif
 RustPanelDriver::RustPanelDriver(uint32_t controller, void* storage, uint32_t storageSize, uint32_t variant,
                                  const void* controllerConfig, uint32_t configSize) {
   storage_ = storage;
@@ -592,10 +628,10 @@ RustPanelDriver::RustPanelDriver(uint32_t controller, void* storage, uint32_t st
   if (xp_display_init_v2(storage_, storageSize, &config, &options) != XP_DISPLAY_OK) storage_ = nullptr;
 }
 RustPanelDriver::~RustPanelDriver() {
-  if (storage_) xp_display_drop(storage_);
+  if (panelState()) xp_display_drop(panelState());
 }
 void RustPanelDriver::controllerExtra(uint32_t operation, const void* payload, uint32_t size) {
-  if (storage_) xp_display_extra(storage_, operation, payload, size, 1);
+  if (panelState()) xp_display_extra(panelState(), operation, payload, size, 1);
 }
 const char* RustPanelDriver::controllerName() const {
   switch (controller_) {
@@ -655,39 +691,59 @@ XpDisplayRequest RustPanelDriver::request(uint32_t operation) const {
   return r;
 }
 uint32_t RustPanelDriver::invoke(EpdBus* bus, const XpDisplayRequest& r) const {
-  if (!storage_) return 0;
+  void* state = panelState();
+  if (!state) return 0;
   BusContext ctx{bus, {}};
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  if (presentation_ == Presentation::Resident) {
+    ctx.transfer = transfer_;
+    if (bus) ctx.transfer->finishGray();
+    ctx.grayBand = r.operation == XP_DISPLAY_OP_GRAY_STRIP;
+  }
+#endif
   const auto table = busTable(ctx);
   uint32_t result = 0;
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  if (ctx.transfer &&
+      (r.operation == XP_DISPLAY_OP_DISPLAY || r.operation == XP_DISPLAY_OP_DISPLAY_START ||
+       r.operation == XP_DISPLAY_OP_DISPLAY_FINISH || r.operation == XP_DISPLAY_OP_GRAY_BASE ||
+       (r.operation == XP_DISPLAY_OP_GRAY_BEGIN && r.mode == 0) || r.operation == XP_DISPLAY_OP_GRAY_CLEANUP)) {
+    auto resident = r;
+    resident.flags |= XP_DISPLAY_FLAG_RESIDENT_SOURCE;
+    if (xp_display_execute_source(state, &table, &resident, ctx.transfer->source, &result) == XP_DISPLAY_OK)
+      return result;
+    ctx.transfer->abortSource();
+  }
+#endif
 #if defined(XP_STRIP_RENDER) && XP_STRIP_RENDER
   if (source_ &&
       (r.operation == XP_DISPLAY_OP_DISPLAY || r.operation == XP_DISPLAY_OP_DISPLAY_START ||
        r.operation == XP_DISPLAY_OP_DISPLAY_FINISH || r.operation == XP_DISPLAY_OP_GRAY_BASE ||
        (r.operation == XP_DISPLAY_OP_GRAY_BEGIN && r.mode == 0) || r.operation == XP_DISPLAY_OP_GRAY_CLEANUP)) {
-    if (xp_display_execute_source(storage_, &table, &r, source_, &result) == XP_DISPLAY_OK) return result;
+    if (xp_display_execute_source(state, &table, &r, source_, &result) == XP_DISPLAY_OK) return result;
     if (r.operation == XP_DISPLAY_OP_GRAY_CLEANUP) {
       // Cleanup restores controller RAM without replacing the visible grayscale page.
       Serial.printf("%s", "[EPD] Strip source failed; restoring buffered cleanup\n");
-      xp_display_execute(storage_, &table, &r, &result);
+      xp_display_execute(state, &table, &r, &result);
       return result;
     }
     // The retained framebuffer is the complete fallback for an interrupted source.
     Serial.printf("%s", "[EPD] Strip source failed; restoring buffered frame\n");
     XpDisplayRequest resync = request(XP_DISPLAY_OP_RESYNC);
     resync.arg = 1;
-    xp_display_execute(storage_, &table, &resync, nullptr);
+    xp_display_execute(state, &table, &resync, nullptr);
     XpDisplayRequest restore = r;
     restore.operation = XP_DISPLAY_OP_DISPLAY;
     restore.mode = 1;
-    xp_display_execute(storage_, &table, &restore, &result);
+    xp_display_execute(state, &table, &restore, &result);
     return result;
   }
 #endif
-  xp_display_execute(storage_, &table, &r, &result);
+  xp_display_execute(state, &table, &r, &result);
   return result;
 }
 GrayscaleCapabilities RustPanelDriver::grayscaleCapabilities(GrayscaleMode mode) const {
-  const auto caps = storage_ ? xp_display_capabilities(storage_, static_cast<uint32_t>(mode)) : 0;
+  const auto caps = panelState() ? xp_display_capabilities(panelState(), static_cast<uint32_t>(mode)) : 0;
   return {caps & XP_DISPLAY_CAP_ABSOLUTE  ? GrayscaleEncoding::AbsolutePlanes
           : caps & XP_DISPLAY_CAP_OVERLAY ? GrayscaleEncoding::OverlayMasks
                                           : GrayscaleEncoding::Unsupported,
@@ -696,7 +752,7 @@ GrayscaleCapabilities RustPanelDriver::grayscaleCapabilities(GrayscaleMode mode)
           bool(caps & XP_DISPLAY_CAP_BUSY_STAGING)};
 }
 bool RustPanelDriver::supportsAsyncDisplay() const {
-  return storage_ && (xp_display_capabilities(storage_, 0) & XP_DISPLAY_CAP_ASYNC_DISPLAY);
+  return panelState() && (xp_display_capabilities(panelState(), 0) & XP_DISPLAY_CAP_ASYNC_DISPLAY);
 }
 bool RustPanelDriver::postRefreshAborted() const {
   return invoke(nullptr, XP_DISPLAY_OP_QUERY) & XP_DISPLAY_RESULT_ABORTED;
@@ -843,7 +899,7 @@ void RustPanelDriver::setBackgroundHint(bool dark) {
 void RustPanelDriver::beginDisplayWork() { invoke(nullptr, XP_DISPLAY_OP_BEGIN_WORK); }
 void RustPanelDriver::abortPostRefresh() {
   if (controller_ == XP_DISPLAY_PAPER_MONO) {
-    if (storage_) xp_display_abort(storage_);
+    if (panelState()) xp_display_abort(panelState());
     return;
   }
   invoke(nullptr, XP_DISPLAY_OP_ABORT_POST);
@@ -946,6 +1002,31 @@ bool freeink::RustPanelDriver::setFrameSource(XpDisplaySource* source) {
                  static_cast<uint32_t>(width_ / 8) * source->rows > source->capacity))
     return false;
   source_ = source;
+  return true;
+}
+#endif
+
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+bool freeink::RustPanelDriver::setResidentTextSource(XpDisplaySource* source) {
+  if (controller_ != XP_DISPLAY_UC8253_X3) return false;
+  if (source && (!source->paint || !source->scratch || source->struct_size != sizeof(*source) || source->width != 792 ||
+                 source->rows != 80 || source->capacity < 7920))
+    return false;
+  if (source) {
+    if (presentation_ != Presentation::Buffered || !storage_) return false;
+    auto* transfer = new (std::nothrow) X3BandTransfer(storage_, source);
+    if (!transfer) return false;
+    transfer->prepare();
+    transfer_ = transfer;
+    presentation_ = Presentation::Resident;
+  } else if (presentation_ == Presentation::Resident) {
+    auto* transfer = transfer_;
+    transfer->finishGray();
+    transfer->release();
+    storage_ = transfer->panelState;
+    presentation_ = Presentation::Buffered;
+    delete transfer;
+  }
   return true;
 }
 #endif

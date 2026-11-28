@@ -1,0 +1,151 @@
+#include "X3BandTransfer.h"
+
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+#include <esp_heap_caps.h>
+#include <esp_rom_sys.h>
+#include <soc/interrupts.h>
+#include <soc/spi_reg.h>
+#include <soc/spi_struct.h>
+
+#include <algorithm>
+#include <cstdlib>
+
+namespace freeink {
+void X3BandTransfer::prepare() {
+  buffer = static_cast<uint8_t*>(heap_caps_malloc(7920, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  if (!buffer) return;
+  if (esp_intr_alloc(ETS_SPI2_INTR_SOURCE, ESP_INTR_FLAG_IRAM, completed, this, &interrupt) != ESP_OK) {
+    heap_caps_free(buffer);
+    buffer = nullptr;
+  }
+}
+
+void X3BandTransfer::release() {
+  if (interrupt) {
+    esp_intr_free(interrupt);
+    interrupt = nullptr;
+  }
+  heap_caps_free(buffer);
+  buffer = nullptr;
+}
+
+void X3BandTransfer::launch() {
+  const uint16_t bytes = remaining > 64 ? 64 : remaining;
+  const unsigned words = (bytes + 3) / 4;
+  for (unsigned i = 0; i < words; ++i) GPSPI2.data_buf[i] = next[i];
+  next += words;
+  remaining -= bytes;
+  GPSPI2.ms_dlen.ms_data_bitlen = bytes * 8 - 1;
+  GPSPI2.cmd.update = 1;
+  // Defer a slow UPDATE to the task. Never spend the hardware deadline in the ISR.
+  unsigned spins = 4096;
+  while (GPSPI2.cmd.update) {
+    if (--spins == 0) {
+      pendingUpdate = true;
+      GPSPI2.dma_int_ena.trans_done = 0;
+      return;
+    }
+  }
+  GPSPI2.cmd.usr = 1;
+}
+
+void X3BandTransfer::completed(void* context) {
+  auto& transfer = *static_cast<X3BandTransfer*>(context);
+  GPSPI2.dma_int_clr.trans_done = 1;
+  if (transfer.active && transfer.remaining) {
+    transfer.launch();
+  } else {
+    GPSPI2.dma_int_ena.trans_done = 0;
+    transfer.active = false;
+  }
+}
+
+void X3BandTransfer::drain() {
+  if (!active) return;
+  const uint32_t start = millis();
+  while (active && !pendingUpdate && millis() - start < 200) delay(1);
+  if (!active) return;
+  // Drain a completed FIFO even when the notification was delayed or lost.
+  esp_intr_disable(interrupt);
+  GPSPI2.dma_int_ena.trans_done = 0;
+  while (active) {
+    waitForBurst();
+    completed(this);
+  }
+  GPSPI2.dma_int_clr.trans_done = 1;
+  esp_intr_enable(interrupt);
+}
+
+void X3BandTransfer::waitUntilClear(uint32_t mask) {
+  if (!(GPSPI2.cmd.val & mask)) return;
+  const uint32_t start = micros();
+  // Only the shifter can keep its own bit set. Recheck after sampling wall time.
+  while (GPSPI2.cmd.val & mask) {
+    if (micros() - start >= 1000000 && (GPSPI2.cmd.val & mask)) {
+      digitalWrite(panelCs, HIGH);
+      abort();
+    }
+  }
+}
+
+void X3BandTransfer::waitForBurst() {
+  if (pendingUpdate) {
+    waitUntilClear(SPI_UPDATE);
+    pendingUpdate = false;
+    GPSPI2.cmd.usr = 1;
+  }
+  waitUntilClear(SPI_USR);
+}
+
+bool X3BandTransfer::writePolled(const uint8_t* rows, size_t bytes) {
+  alignas(4) uint32_t words[16]{};
+  for (size_t end = bytes; end; end -= 99) {
+    for (size_t offset = 0; offset < 99; offset += sizeof(words)) {
+      const size_t count = std::min(sizeof(words), 99 - offset);
+      memcpy(words, rows + end - 99 + offset, count);
+      next = words;
+      remaining = count;
+      launch();
+      waitForBurst();
+    }
+  }
+  return true;
+}
+
+bool X3BandTransfer::write(EpdBus& bus, const uint8_t* rows, size_t bytes) {
+  drain();
+  if (!bytes) return true;
+  if (bytes > 7920 || bytes % 99) return false;
+  panelCs = bus.pins().cs;
+  digitalWrite(bus.pins().dc, HIGH);
+  // A rejected interrupt registration/enable precedes this band's first byte.
+  if (!buffer || esp_intr_enable(interrupt) != ESP_OK) return writePolled(rows, bytes);
+  if (bytes % 4) memset(buffer + bytes, 0, 4 - bytes % 4);
+  for (size_t i = 0; i < bytes; i += 99) memcpy(buffer + i, rows + bytes - i - 99, 99);
+  next = reinterpret_cast<uint32_t*>(buffer);
+  remaining = bytes;
+  active = true;
+  GPSPI2.dma_int_clr.trans_done = 1;
+  launch();
+  if (!pendingUpdate) GPSPI2.dma_int_ena.trans_done = 1;
+  return true;
+}
+
+void X3BandTransfer::abortSource() {
+  // Isolate the panel before logging. An earlier burst may still be clocking.
+  if (panelCs >= 0) digitalWrite(panelCs, HIGH);
+  GPSPI2.dma_int_ena.trans_done = 0;
+  esp_rom_printf("[EPD] resident font presentation invalidated\n");
+  abort();
+}
+
+void X3BandTransfer::finishGray() {
+  if (!grayBus) return;
+  drain();
+  grayTransaction.end();
+  if (trailingPending) grayBus->cmd(trailingCommand);
+  trailingPending = false;
+  grayBus = nullptr;
+}
+}  // namespace freeink
+#endif
