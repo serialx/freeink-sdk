@@ -703,7 +703,9 @@ uint32_t RustPanelDriver::invoke(EpdBus* bus, const XpDisplayRequest& r) const {
   if (ctx.transfer &&
       (r.operation == XP_DISPLAY_OP_DISPLAY || r.operation == XP_DISPLAY_OP_DISPLAY_START ||
        r.operation == XP_DISPLAY_OP_DISPLAY_FINISH || r.operation == XP_DISPLAY_OP_GRAY_BASE ||
-       (r.operation == XP_DISPLAY_OP_GRAY_BEGIN && r.mode == 0) || r.operation == XP_DISPLAY_OP_GRAY_CLEANUP)) {
+       (r.operation == XP_DISPLAY_OP_GRAY_BEGIN && r.mode <= 1) ||
+       (r.data && (r.operation == XP_DISPLAY_OP_GRAY_LSB || r.operation == XP_DISPLAY_OP_GRAY_MSB)) ||
+       r.operation == XP_DISPLAY_OP_GRAY_CLEANUP)) {
     auto resident = r;
     resident.flags |= XP_DISPLAY_FLAG_RESIDENT_SOURCE;
     if (xp_display_execute_source(state, &table, &resident, ctx.transfer->source, &result) == XP_DISPLAY_OK)
