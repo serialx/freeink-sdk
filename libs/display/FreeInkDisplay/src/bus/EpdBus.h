@@ -210,6 +210,9 @@ class EpdBus {
   void fillPlane(uint8_t ramCmd, uint8_t fillByte, uint16_t height, uint16_t widthBytes);
 
   const EpdPins& pins() const { return _pins; }
+#if CONFIG_IDF_TARGET_ESP32C3
+  bool hasResidentSource() const { return _textTransfer != nullptr; }
+#endif
   uint32_t spiHz() const {
 #if CONFIG_IDF_TARGET_ESP32C3 && defined(ARDUINO)
     return _spi._clock;

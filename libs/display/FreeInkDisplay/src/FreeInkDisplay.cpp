@@ -676,9 +676,15 @@ void FreeInkDisplay::displayBuffer(RefreshMode mode, bool turnOffScreen) {
     mode = HALF_REFRESH;
   }
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
-  if (_inverted) invertBytes(frameBuffer, bufferSize);
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  // An installed UC8253 source supplies the complete plane in wire polarity.
+  const bool wirePolarity = _bus.hasResidentSource();
+#else
+  constexpr bool wirePolarity = false;
+#endif
+  if (_inverted && !wirePolarity) invertBytes(frameBuffer, bufferSize);
   _driver->display(_bus, frameBuffer, nullptr, toInternal(mode), turnOffScreen);
-  if (_inverted) invertBytes(frameBuffer, bufferSize);
+  if (_inverted && !wirePolarity) invertBytes(frameBuffer, bufferSize);
   // The blocking path resynced the controller's baseline from the live
   // framebuffer; the async shadow no longer matches what is displayed.
   _shadowValid = false;
