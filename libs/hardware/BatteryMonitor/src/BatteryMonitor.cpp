@@ -16,6 +16,9 @@
 
 #if FREEINK_BATTERY_I2C_GAUGE
 #include <Wire.h>
+#if defined(ESP_PLATFORM) && FREEINK_DEVICE_X3
+#include <esp32-hal-i2c.h>
+#endif
 #if FREEINK_DEVICE_WS397
 #include <Axp2101.h>
 #endif
@@ -54,6 +57,19 @@ bool readReg16(uint8_t addr, uint8_t reg, uint16_t& out) {
   if (addr == 0) return false;
   ensureWire();
   TwoWire& w = gaugeWire();
+#if defined(ESP_PLATFORM) && FREEINK_DEVICE_X3
+  if (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8253 &&
+      reg == BQ27220_STATE_OF_CHARGE) {
+    // Wire releases its RX buffer lock before read(). Keep these bytes local to this transaction.
+    uint8_t bytes[2];
+    size_t received = 0;
+    if (i2cWriteReadNonStop(0, addr, &reg, 1, bytes, sizeof(bytes), w.getTimeOut(), &received) != ESP_OK ||
+        received != sizeof(bytes))
+      return false;
+    out = static_cast<uint16_t>(bytes[0]) | (static_cast<uint16_t>(bytes[1]) << 8);
+    return true;
+  }
+#endif
   w.beginTransmission(addr);
   w.write(reg);
   if (w.endTransmission(false) != 0) return false;
