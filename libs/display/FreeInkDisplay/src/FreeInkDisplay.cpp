@@ -624,7 +624,19 @@ void FreeInkDisplay::syncPendingAsync() {
   if (!_refreshPending) return;
   DisplayPmLock pmLock;
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
-  _driver->displayFinish(_bus, _pendingSingleBufferFrame);
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  if (_baselineFromSource) {
+    auto* owner = _pendingBaseline;
+    auto* source = owner->prepare(owner);
+    auto* panel = static_cast<RustPanelDriver*>(_driver);
+    const bool installed = source && panel->setResidentTextSource(_bus, source);
+    panel->displayFinish(_bus, frameBuffer);
+    if (installed) panel->setResidentTextSource(_bus, nullptr);
+    owner->release(owner);
+    _baselineFromSource = false;
+  } else
+#endif
+    _driver->displayFinish(_bus, _pendingSingleBufferFrame);
   _pendingSingleBufferFrame = nullptr;
 #else
   _driver->displayFinish(_bus, frameBufferActive ? frameBufferActive : frameBuffer);
@@ -1190,6 +1202,21 @@ bool freeink::FreeInkDisplay::setFrameSource(XpDisplaySource* source) {
 #endif
 
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+bool freeink::FreeInkDisplay::deferResidentBaseline(DeferredBaseline* source) {
+#ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
+  if (_panelSel != PanelSel::X3 || !_driver || !_refreshPending || _baselineFromSource ||
+      _pendingSingleBufferFrame != frameBuffer) return false;
+  if (!static_cast<RustPanelDriver*>(_driver)->setResidentTextSource(_bus, nullptr)) return false;
+  if (source) {
+    _pendingBaseline = source;
+    _baselineFromSource = true;
+  }
+  return true;
+#else
+  (void)source;
+  return false;
+#endif
+}
 bool freeink::FreeInkDisplay::setResidentTextSource(XpDisplaySource* source) {
   if (_panelSel != PanelSel::X3 || !_driver) return false;
   syncPendingAsync();

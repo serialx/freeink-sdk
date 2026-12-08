@@ -38,6 +38,12 @@ class FreeInkDisplay {
 #endif
 
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  struct DeferredBaseline {
+    XpDisplaySource* (*prepare)(DeferredBaseline*);
+    void (*release)(DeferredBaseline*);
+  };
+  // Takes ownership only for an active no-shadow UC8253 refresh.
+  bool deferResidentBaseline(DeferredBaseline* source);
   bool setResidentTextSource(XpDisplaySource* source);
   // Park a prepared source before its first plane, or restore it with no required allocation.
   void swapIdleResidentSource(X3BandTransfer*& standby);
@@ -462,7 +468,15 @@ class FreeInkDisplay {
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
   // Frame submitted to the pending update: the shadow for redraw-safe async,
   // or the live frame for entry points requiring it to remain untouched.
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  bool _baselineFromSource = false;
+  union {
+    const uint8_t* _pendingSingleBufferFrame = nullptr;
+    DeferredBaseline* _pendingBaseline;
+  };
+#else
   const uint8_t* _pendingSingleBufferFrame = nullptr;
+#endif
 #endif
   bool _buildLent = false;  // framebuffer storage lent to a build (see lendBuildStorage)
 
