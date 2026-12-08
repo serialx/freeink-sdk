@@ -10,6 +10,7 @@ class RustPanelDriver : public PanelDriver {
   bool setFrameSource(XpDisplaySource* source) override;
 #endif
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  static void swapIdleResidentSource(EpdBus& bus, X3BandTransfer*& standby);
   void abandonResidentText(EpdBus& bus);
   bool setResidentTextSource(EpdBus& bus, XpDisplaySource* source);
 #endif

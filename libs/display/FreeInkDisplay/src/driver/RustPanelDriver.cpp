@@ -1005,6 +1005,13 @@ bool freeink::RustPanelDriver::setFrameSource(XpDisplaySource* source) {
 #endif
 
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+void freeink::RustPanelDriver::swapIdleResidentSource(EpdBus& bus, X3BandTransfer*& standby) {
+  assert((standby == nullptr) != (bus._textTransfer == nullptr));
+  // Drop optional burst scratch and the interrupt. The restored transfer runs polled.
+  if (bus._textTransfer) bus._textTransfer->release();
+  std::swap(bus._textTransfer, standby);
+}
+
 bool freeink::RustPanelDriver::setResidentTextSource(EpdBus& bus, XpDisplaySource* source) {
   if (controller_ != XP_DISPLAY_UC8253_X3) return false;
   if (source && (!source->paint || !source->scratch || source->struct_size != sizeof(*source) || source->width != 792 ||

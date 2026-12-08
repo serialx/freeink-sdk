@@ -1195,6 +1195,9 @@ bool freeink::FreeInkDisplay::setResidentTextSource(XpDisplaySource* source) {
   syncPendingAsync();
   return static_cast<RustPanelDriver*>(_driver)->setResidentTextSource(_bus, source);
 }
+void freeink::FreeInkDisplay::swapIdleResidentSource(X3BandTransfer*& standby) {
+  RustPanelDriver::swapIdleResidentSource(_bus, standby);
+}
 void freeink::FreeInkDisplay::abandonResidentText() {
   // Both X3 selections use RustPanelDriver; only a resident UC8253 has a transfer.
   if (_panelSel == PanelSel::X3 && _driver) static_cast<RustPanelDriver*>(_driver)->abandonResidentText(_bus);

@@ -39,6 +39,8 @@ class FreeInkDisplay {
 
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
   bool setResidentTextSource(XpDisplaySource* source);
+  // Park a prepared source before its first plane, or restore it with no required allocation.
+  void swapIdleResidentSource(X3BandTransfer*& standby);
   void abandonResidentText();
 #endif
 
