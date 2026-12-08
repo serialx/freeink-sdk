@@ -1222,7 +1222,8 @@ bool freeink::FreeInkDisplay::setFrameSource(XpDisplaySource* source) {
 bool freeink::FreeInkDisplay::deferResidentBaseline(DeferredBaseline* source) {
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
   if (_panelSel != PanelSel::X3 || !_driver || !_refreshPending || _baselineFromSource ||
-      _pendingSingleBufferFrame != frameBuffer) return false;
+      _pendingSingleBufferFrame != frameBuffer)
+    return false;
   if (!static_cast<RustPanelDriver*>(_driver)->setResidentTextSource(_bus, nullptr)) return false;
   if (source) {
     _pendingBaseline = source;
