@@ -615,6 +615,22 @@ bool FreeInkDisplay::returnSecondaryBuffer() {
 // Panel operations (delegated to the active driver)
 // ============================================================================
 
+#if defined(EINK_DISPLAY_SINGLE_BUFFER_MODE) && FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+void FreeInkDisplay::finishResidentBaseline(bool cleanup) {
+  auto* owner = _pendingBaseline;
+  auto* source = owner->prepare(owner);
+  auto* panel = static_cast<RustPanelDriver*>(_driver);
+  const bool installed = source && panel->setResidentTextSource(_bus, source);
+  panel->displayFinish(_bus, frameBuffer);
+  if (cleanup) panel->cleanupGrayscaleBuffers(_bus, frameBuffer);
+  if (installed) panel->setResidentTextSource(_bus, nullptr);
+  owner->release(owner);
+  _baselineFromSource = false;
+  _pendingSingleBufferFrame = nullptr;
+  _refreshPending = false;
+}
+#endif
+
 void FreeInkDisplay::syncPendingAsync() {
   // Single pending state: any deferred refresh — X4 async fire or X3 split —
   // completes through the driver's displayFinish(), which waits out the
@@ -626,17 +642,11 @@ void FreeInkDisplay::syncPendingAsync() {
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
   if (_baselineFromSource) {
-    auto* owner = _pendingBaseline;
-    auto* source = owner->prepare(owner);
-    auto* panel = static_cast<RustPanelDriver*>(_driver);
-    const bool installed = source && panel->setResidentTextSource(_bus, source);
-    panel->displayFinish(_bus, frameBuffer);
-    if (installed) panel->setResidentTextSource(_bus, nullptr);
-    owner->release(owner);
-    _baselineFromSource = false;
-  } else
+    finishResidentBaseline(false);
+    return;
+  }
 #endif
-    _driver->displayFinish(_bus, _pendingSingleBufferFrame);
+  _driver->displayFinish(_bus, _pendingSingleBufferFrame);
   _pendingSingleBufferFrame = nullptr;
 #else
   _driver->displayFinish(_bus, frameBufferActive ? frameBufferActive : frameBuffer);
@@ -1055,6 +1065,13 @@ bool FreeInkDisplay::combinesGrayscaleBase() const { return grayscaleCapabilitie
 void FreeInkDisplay::cleanupGrayscaleBuffers(const uint8_t* bwBuffer) {
   cancelGrayscalePass();
   DisplayPmLock pmLock;
+#if defined(EINK_DISPLAY_SINGLE_BUFFER_MODE) && FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  // Toolbar dismissal sends the same pixels again on both cleanup planes.
+  if (_refreshPending && _baselineFromSource && !_inverted && bwBuffer == frameBuffer) {
+    finishResidentBaseline(true);
+    return;
+  }
+#endif
   syncPendingAsync();
   if (!_inverted) {
     _driver->cleanupGrayscaleBuffers(_bus, bwBuffer);

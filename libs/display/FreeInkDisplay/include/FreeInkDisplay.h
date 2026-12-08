@@ -469,6 +469,7 @@ class FreeInkDisplay {
   // Frame submitted to the pending update: the shadow for redraw-safe async,
   // or the live frame for entry points requiring it to remain untouched.
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  void finishResidentBaseline(bool cleanup);
   bool _baselineFromSource = false;
   union {
     const uint8_t* _pendingSingleBufferFrame = nullptr;
