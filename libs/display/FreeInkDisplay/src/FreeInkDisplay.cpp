@@ -257,11 +257,13 @@ bool FreeInkDisplay::usesResidentStorage() const {
 #if FREEINK_DRIVER_UC8253_X3 && FREEINK_UC8253_RESIDENT_ONLY
   if (_driver == &uc8253X3Driver()) return true;
 #endif
-#if XP_BAND_PATH_UC8279D && FREEINK_DRIVER_UC8279 && CONFIG_IDF_TARGET_ESP32C3
-  return BoardConfig::usesOptionalBandPath() && _driver == &uc8279Driver();
-#else
-  return false;
+#if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
+  if (_driver == &ssd1677Driver()) return BoardConfig::usesSsd1677BandPath();
 #endif
+#if XP_BAND_PATH_UC8279D && FREEINK_DRIVER_UC8279 && CONFIG_IDF_TARGET_ESP32C3
+  if (_driver == &uc8279Driver()) return BoardConfig::usesUc8279dBandPath();
+#endif
+  return false;
 }
 
 void FreeInkDisplay::begin() {
@@ -1246,8 +1248,8 @@ bool freeink::FreeInkDisplay::hasResidentBaseline() const {
 
 bool freeink::FreeInkDisplay::deferResidentBaseline(DeferredBaseline* source) {
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
-  if (_panelSel != PanelSel::X3 || !_driver || !_refreshPending || _baselineFromSource ||
-      _pendingSingleBufferFrame != frameBuffer)
+  if ((_panelSel != PanelSel::X3 && !BoardConfig::usesOptionalBandPath()) || !_driver || !_refreshPending ||
+      _baselineFromSource || _pendingSingleBufferFrame != frameBuffer)
     return false;
   if (!source || !_bus.hasResidentSource()) return false;
   swapIdleResidentSource(source->transfer);
@@ -1260,7 +1262,7 @@ bool freeink::FreeInkDisplay::deferResidentBaseline(DeferredBaseline* source) {
 #endif
 }
 bool freeink::FreeInkDisplay::setResidentTextSource(XpDisplaySource* source, bool replacePendingBaseline) {
-  if (_panelSel != PanelSel::X3 || !_driver) return false;
+  if ((_panelSel != PanelSel::X3 && !BoardConfig::usesOptionalBandPath()) || !_driver) return false;
   auto* panel = static_cast<RustPanelDriver*>(_driver);
   if (!source) {
     syncPendingAsync();
@@ -1285,7 +1287,7 @@ void freeink::FreeInkDisplay::swapIdleResidentSource(X3BandTransfer*& standby) {
   RustPanelDriver::swapIdleResidentSource(_bus, standby);
 }
 void freeink::FreeInkDisplay::abandonResidentText() {
-  // Both X3 selections use RustPanelDriver; only a resident UC8253 has a transfer.
-  if (_panelSel == PanelSel::X3 && _driver) static_cast<RustPanelDriver*>(_driver)->abandonResidentText(_bus);
+  if ((_panelSel == PanelSel::X3 || BoardConfig::usesOptionalBandPath()) && _driver)
+    static_cast<RustPanelDriver*>(_driver)->abandonResidentText(_bus);
 }
 #endif

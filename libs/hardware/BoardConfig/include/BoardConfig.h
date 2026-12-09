@@ -2267,13 +2267,21 @@ inline bool selectDevice(Board which) {
   return true;
 }
 
-inline bool usesOptionalBandPath() {
+inline bool usesSsd1677BandPath() {
+#if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
+  return ACTIVE.board == Board::XteinkX4 && ACTIVE.displayController == DisplayController::SSD1677;
+#else
+  return false;
+#endif
+}
+inline bool usesUc8279dBandPath() {
 #if XP_BAND_PATH_UC8279D && FREEINK_DEVICE_X3 && CONFIG_IDF_TARGET_ESP32C3
   return ACTIVE.board == Board::XteinkX3Uc8279 && ACTIVE.displayController == DisplayController::UC8279;
 #else
   return false;
 #endif
 }
+inline bool usesOptionalBandPath() { return usesSsd1677BandPath() || usesUc8279dBandPath(); }
 inline bool isM5StackPaperColor() { return ACTIVE.board == Board::M5StackPaperColor; }
 inline bool isMurphyM3() { return ACTIVE.board == Board::MurphyM3; }
 inline bool isDeLink() { return ACTIVE.board == Board::DeLink; }
