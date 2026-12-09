@@ -17,6 +17,7 @@
 #include "esp_heap_caps.h"
 #endif
 
+#include "bus/X3BandTransfer.h"
 #include "driver/PanelDriver.h"
 
 // Which panel drivers link is derived from the device set (-DFREEINK_DEVICE_*)
@@ -276,11 +277,12 @@ void FreeInkDisplay::begin() {
   displayWidthBytes = geom.widthBytes;
   bufferSize = geom.bufferSize;
 
-  // Heap-backed framebuffer(s) on every build — allocate once. MAX_BUFFER_SIZE
-  // covers the largest panel in this build (one panel for a single-device
-  // M5Paper bin). PSRAM-first where available, internal RAM otherwise; heap
-  // rather than static storage so tight-DRAM hosts can lend the buffer out
-  // via releaseBuffers()/reallocBuffers().
+#if FREEINK_UC8253_RESIDENT_ONLY && FREEINK_DRIVER_UC8253_X3
+  if (_driver == &uc8253X3Driver()) {
+    _driver->begin(_bus);
+    return;
+  }
+#endif
   if (!frameBuffer0) frameBuffer0 = allocFrameBufferStorage();
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
   if (!frameBuffer1) frameBuffer1 = allocFrameBufferStorage();
@@ -460,6 +462,9 @@ void FreeInkDisplay::releaseBuffers() {
   if (_secondaryLent) return;
 #endif
   syncPendingAsync();  // a refresh in flight was fed from these buffers
+#if FREEINK_UC8253_RESIDENT_ONLY && FREEINK_DRIVER_UC8253_X3
+  if (_driver == &uc8253X3Driver()) return;
+#endif
   free(frameBuffer0);
   frameBuffer0 = nullptr;
   frameBuffer = nullptr;
@@ -476,6 +481,9 @@ void FreeInkDisplay::releaseBuffers() {
 }
 
 bool FreeInkDisplay::reallocBuffers() {
+#if FREEINK_UC8253_RESIDENT_ONLY && FREEINK_DRIVER_UC8253_X3
+  if (_driver == &uc8253X3Driver()) return false;
+#endif
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
   // While lent, frameBuffer0/1 still hold the block, so the slot checks below
   // would reattach it as frameBufferActive and memset the borrower's scratch.
@@ -495,7 +503,7 @@ bool FreeInkDisplay::reallocBuffers() {
 }
 
 uint8_t* FreeInkDisplay::lendBuildStorage(uint32_t* sizeOut) {
-  if (_buildLent || frameBuffer0 == nullptr) {
+  if (_buildLent || !frameBuffer) {
     if (sizeOut != nullptr) *sizeOut = 0;
     return nullptr;
   }
@@ -616,14 +624,15 @@ bool FreeInkDisplay::returnSecondaryBuffer() {
 // ============================================================================
 
 #if defined(EINK_DISPLAY_SINGLE_BUFFER_MODE) && FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
-void FreeInkDisplay::finishResidentBaseline(bool cleanup) {
+void FreeInkDisplay::finishResidentBaseline(bool cleanup, XpDisplaySource* replacement) {
   auto* owner = _pendingBaseline;
-  auto* source = owner->prepare(owner);
+  auto* transfer = owner->transfer;
+  if (replacement) transfer->source = replacement;
+  swapIdleResidentSource(owner->transfer);
   auto* panel = static_cast<RustPanelDriver*>(_driver);
-  const bool installed = source && panel->setResidentTextSource(_bus, source);
   panel->displayFinish(_bus, frameBuffer);
   if (cleanup) panel->cleanupGrayscaleBuffers(_bus, frameBuffer);
-  if (installed) panel->setResidentTextSource(_bus, nullptr);
+  panel->clearResidentTextSource(_bus);
   owner->release(owner);
   _baselineFromSource = false;
   _pendingSingleBufferFrame = nullptr;
@@ -970,7 +979,11 @@ void FreeInkDisplay::cancelGrayscalePass() {
 bool FreeInkDisplay::acceptGrayscaleRows(unsigned plane, const uint8_t* data, uint16_t y, uint16_t rows) {
   if (_grayscaleMode == GrayscaleMode::Overlay) return true;
   const auto h = getDisplayHeight();
-  if (_grayPassFailed || !data || !rows || (plane == 1 && _grayRows[0] == 0) || y != _grayRows[plane] || y >= h ||
+  bool available = data != nullptr;
+#if FREEINK_UC8253_RESIDENT_ONLY && FREEINK_DRIVER_UC8253_X3
+  available |= _bus.hasResidentSource() && y == 0 && rows == h;
+#endif
+  if (_grayPassFailed || !available || !rows || (plane == 1 && _grayRows[0] == 0) || y != _grayRows[plane] || y >= h ||
       rows > h - y) {
     _grayPassFailed = true;
     return false;
@@ -1219,26 +1232,49 @@ bool freeink::FreeInkDisplay::setFrameSource(XpDisplaySource* source) {
 #endif
 
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+bool freeink::FreeInkDisplay::hasResidentBaseline() const {
+#ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
+  if (_refreshPending && _baselineFromSource) return true;
+#endif
+  return _bus.hasResidentSource();
+}
+
 bool freeink::FreeInkDisplay::deferResidentBaseline(DeferredBaseline* source) {
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
   if (_panelSel != PanelSel::X3 || !_driver || !_refreshPending || _baselineFromSource ||
       _pendingSingleBufferFrame != frameBuffer)
     return false;
-  if (!static_cast<RustPanelDriver*>(_driver)->setResidentTextSource(_bus, nullptr)) return false;
-  if (source) {
-    _pendingBaseline = source;
-    _baselineFromSource = true;
-  }
+  if (!source || !_bus.hasResidentSource()) return false;
+  swapIdleResidentSource(source->transfer);
+  _pendingBaseline = source;
+  _baselineFromSource = true;
   return true;
 #else
   (void)source;
   return false;
 #endif
 }
-bool freeink::FreeInkDisplay::setResidentTextSource(XpDisplaySource* source) {
+bool freeink::FreeInkDisplay::setResidentTextSource(XpDisplaySource* source, bool replacePendingBaseline) {
   if (_panelSel != PanelSel::X3 || !_driver) return false;
-  syncPendingAsync();
-  return static_cast<RustPanelDriver*>(_driver)->setResidentTextSource(_bus, source);
+  auto* panel = static_cast<RustPanelDriver*>(_driver);
+  if (!source) {
+    syncPendingAsync();
+    return panel->clearResidentTextSource(_bus);
+  }
+  // A pending toolbar writes DTM1 at sync. Reserve the next transfer before that first byte.
+  auto* transfer = panel->prepareResidentTextSource(_bus, *source);
+  if (!transfer) return false;
+#ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
+  if (replacePendingBaseline && _baselineFromSource) {
+    DisplayPmLock pmLock;
+    finishResidentBaseline(false, source);
+  } else
+#endif
+  {
+    syncPendingAsync();
+  }
+  swapIdleResidentSource(transfer);
+  return true;
 }
 void freeink::FreeInkDisplay::swapIdleResidentSource(X3BandTransfer*& standby) {
   RustPanelDriver::swapIdleResidentSource(_bus, standby);

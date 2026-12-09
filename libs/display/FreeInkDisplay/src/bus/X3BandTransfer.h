@@ -16,7 +16,7 @@ namespace freeink {
 class X3BandTransfer {
  public:
   explicit X3BandTransfer(XpDisplaySource* pixels) : source(pixels) {}
-  XpDisplaySource* const source;
+  XpDisplaySource* source;
   void prepare();
   void release();
   bool write(EpdBus& bus, const uint8_t* rows, size_t bytes);

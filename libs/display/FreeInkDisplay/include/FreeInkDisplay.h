@@ -39,12 +39,20 @@ class FreeInkDisplay {
 
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
   struct DeferredBaseline {
-    XpDisplaySource* (*prepare)(DeferredBaseline*);
     void (*release)(DeferredBaseline*);
+    X3BandTransfer* transfer = nullptr;
   };
   // Takes ownership only for an active no-shadow UC8253 refresh.
   bool deferResidentBaseline(DeferredBaseline* source);
-  bool setResidentTextSource(XpDisplaySource* source);
+  bool hasResidentBaseline() const;
+  DeferredBaseline* pendingResidentBaseline() const {
+#ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
+    return _refreshPending && _baselineFromSource ? _pendingBaseline : nullptr;
+#else
+    return nullptr;
+#endif
+  }
+  bool setResidentTextSource(XpDisplaySource* source, bool replacePendingBaseline = false);
   // Park a prepared source before its first plane, or restore it with no required allocation.
   void swapIdleResidentSource(X3BandTransfer*& standby);
   void abandonResidentText();
@@ -469,7 +477,7 @@ class FreeInkDisplay {
   // Frame submitted to the pending update: the shadow for redraw-safe async,
   // or the live frame for entry points requiring it to remain untouched.
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
-  void finishResidentBaseline(bool cleanup);
+  void finishResidentBaseline(bool cleanup, XpDisplaySource* replacement = nullptr);
   bool _baselineFromSource = false;
   union {
     const uint8_t* _pendingSingleBufferFrame = nullptr;
@@ -522,11 +530,8 @@ class FreeInkDisplay {
   uint16_t displayWidthBytes = DISPLAY_WIDTH_BYTES;
   uint32_t bufferSize = BUFFER_SIZE;
 
-  // Frame buffer (facade-owned), heap-allocated in begin() on every build:
-  // PSRAM-first on devices with it (see FREEINK_FB_PSRAM in BoardConfig.h),
-  // internal DRAM otherwise. Heap-backed even without PSRAM so hosts with a
-  // single tight heap (ESP32-C3) can lend the buffer out via
-  // releaseBuffers()/reallocBuffers() during memory-hungry phases.
+  // Buffered controllers own this allocation. On the resident-only X3 UC8253,
+  // the active transfer supplies each band directly.
   uint8_t* frameBuffer0 = nullptr;
   uint8_t* frameBuffer = nullptr;
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE

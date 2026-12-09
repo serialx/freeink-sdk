@@ -1,5 +1,9 @@
 #pragma once
 
+#ifndef FREEINK_UC8253_RESIDENT_ONLY
+#define FREEINK_UC8253_RESIDENT_ONLY 0
+#endif
+
 // Panel selection shared by BoardConfig and external language builds.
 // Input: FREEINK_DEVICE_* flags; no platform headers are required.
 

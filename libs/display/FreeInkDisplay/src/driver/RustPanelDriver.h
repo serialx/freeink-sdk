@@ -13,6 +13,8 @@ class RustPanelDriver : public PanelDriver {
   static void swapIdleResidentSource(EpdBus& bus, X3BandTransfer*& standby);
   void abandonResidentText(EpdBus& bus);
   bool setResidentTextSource(EpdBus& bus, XpDisplaySource* source);
+  X3BandTransfer* prepareResidentTextSource(EpdBus& bus, XpDisplaySource& source);
+  bool clearResidentTextSource(EpdBus& bus);
 #endif
   RustPanelDriver(uint32_t controller, void* storage, uint32_t storageSize, uint32_t variant, const void* config,
                   uint32_t configSize);
