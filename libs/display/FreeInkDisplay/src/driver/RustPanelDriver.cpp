@@ -681,6 +681,12 @@ BusyPolarity RustPanelDriver::busyPolarity() const {
       return BusyPolarity::X3TwoPhase;
   }
 }
+bool RustPanelDriver::supportsResidentSource() const {
+#if XP_BAND_PATH_UC8279D && FREEINK_DRIVER_UC8279 && CONFIG_IDF_TARGET_ESP32C3
+  if (controller_ == XP_DISPLAY_UC8279_X3) return BoardConfig::usesOptionalBandPath();
+#endif
+  return controller_ == XP_DISPLAY_UC8253_X3;
+}
 uint32_t RustPanelDriver::invoke(EpdBus* bus, uint32_t operation) const { return invoke(bus, request(operation)); }
 XpDisplayRequest RustPanelDriver::request(uint32_t operation) const {
   XpDisplayRequest r{};
@@ -695,7 +701,7 @@ uint32_t RustPanelDriver::invoke(EpdBus* bus, const XpDisplayRequest& r) const {
   if (!state) return 0;
   BusContext ctx{bus, {}};
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
-  if (bus && controller_ == XP_DISPLAY_UC8253_X3 && bus->_textTransfer) {
+  if (bus && supportsResidentSource() && bus->_textTransfer) {
     ctx.transfer = bus->_textTransfer;
     ctx.transfer->finishGray();
     ctx.grayBand = r.operation == XP_DISPLAY_OP_GRAY_STRIP;
@@ -704,12 +710,16 @@ uint32_t RustPanelDriver::invoke(EpdBus* bus, const XpDisplayRequest& r) const {
   const auto table = busTable(ctx);
   uint32_t result = 0;
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
-  if (ctx.transfer && (r.operation == XP_DISPLAY_OP_DISPLAY || r.operation == XP_DISPLAY_OP_DISPLAY_START ||
-                       r.operation == XP_DISPLAY_OP_DISPLAY_FINISH || r.operation == XP_DISPLAY_OP_GRAY_BASE ||
-                       (r.operation == XP_DISPLAY_OP_GRAY_BEGIN && r.mode <= 1) ||
-                       ((r.data || FREEINK_UC8253_RESIDENT_ONLY) &&
-                        (r.operation == XP_DISPLAY_OP_GRAY_LSB || r.operation == XP_DISPLAY_OP_GRAY_MSB)) ||
-                       r.operation == XP_DISPLAY_OP_GRAY_CLEANUP)) {
+  if (ctx.transfer && (
+#if XP_BAND_PATH_UC8279D
+                          (controller_ == XP_DISPLAY_UC8279_X3 && r.operation == XP_DISPLAY_OP_DISPLAY_WINDOW) ||
+#endif
+                          r.operation == XP_DISPLAY_OP_DISPLAY || r.operation == XP_DISPLAY_OP_DISPLAY_START ||
+                          r.operation == XP_DISPLAY_OP_DISPLAY_FINISH || r.operation == XP_DISPLAY_OP_GRAY_BASE ||
+                          (r.operation == XP_DISPLAY_OP_GRAY_BEGIN && r.mode <= 1) ||
+                          ((r.data || FREEINK_UC8253_RESIDENT_ONLY) &&
+                           (r.operation == XP_DISPLAY_OP_GRAY_LSB || r.operation == XP_DISPLAY_OP_GRAY_MSB)) ||
+                          r.operation == XP_DISPLAY_OP_GRAY_CLEANUP)) {
     auto resident = r;
     resident.flags |= XP_DISPLAY_FLAG_RESIDENT_SOURCE;
     if (xp_display_execute_source(state, &table, &resident, ctx.transfer->source, &result) == XP_DISPLAY_OK)
@@ -1017,7 +1027,7 @@ void freeink::RustPanelDriver::swapIdleResidentSource(EpdBus& bus, X3BandTransfe
 }
 
 freeink::X3BandTransfer* freeink::RustPanelDriver::prepareResidentTextSource(EpdBus& bus, XpDisplaySource& source) {
-  if (controller_ != XP_DISPLAY_UC8253_X3 || !storage_ || bus._textTransfer || !source.paint || !source.scratch ||
+  if (!supportsResidentSource() || !storage_ || bus._textTransfer || !source.paint || !source.scratch ||
       source.struct_size != sizeof(source) || source.width != 792 || source.rows != 80 || source.capacity < 7920)
     return nullptr;
   auto* transfer = new (std::nothrow) X3BandTransfer(&source);
@@ -1034,7 +1044,7 @@ bool freeink::RustPanelDriver::setResidentTextSource(EpdBus& bus, XpDisplaySourc
 }
 
 bool freeink::RustPanelDriver::clearResidentTextSource(EpdBus& bus) {
-  if (controller_ != XP_DISPLAY_UC8253_X3) return false;
+  if (!supportsResidentSource()) return false;
   if (auto* transfer = bus._textTransfer) {
     transfer->finishGray();
     transfer->release();

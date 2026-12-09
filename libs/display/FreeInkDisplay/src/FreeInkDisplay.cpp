@@ -253,6 +253,17 @@ void FreeInkDisplay::selectDriver() {
 
 const char* FreeInkDisplay::getControllerName() const { return _driver ? _driver->controllerName() : nullptr; }
 
+bool FreeInkDisplay::usesResidentStorage() const {
+#if FREEINK_DRIVER_UC8253_X3 && FREEINK_UC8253_RESIDENT_ONLY
+  if (_driver == &uc8253X3Driver()) return true;
+#endif
+#if XP_BAND_PATH_UC8279D && FREEINK_DRIVER_UC8279 && CONFIG_IDF_TARGET_ESP32C3
+  return BoardConfig::usesOptionalBandPath() && _driver == &uc8279Driver();
+#else
+  return false;
+#endif
+}
+
 void FreeInkDisplay::begin() {
   cancelGrayscalePass();
   DisplayPmLock pmLock;
@@ -277,12 +288,10 @@ void FreeInkDisplay::begin() {
   displayWidthBytes = geom.widthBytes;
   bufferSize = geom.bufferSize;
 
-#if FREEINK_UC8253_RESIDENT_ONLY && FREEINK_DRIVER_UC8253_X3
-  if (_driver == &uc8253X3Driver()) {
+  if (usesResidentStorage()) {
     _driver->begin(_bus);
     return;
   }
-#endif
   if (!frameBuffer0) frameBuffer0 = allocFrameBufferStorage();
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
   if (!frameBuffer1) frameBuffer1 = allocFrameBufferStorage();
@@ -462,9 +471,7 @@ void FreeInkDisplay::releaseBuffers() {
   if (_secondaryLent) return;
 #endif
   syncPendingAsync();  // a refresh in flight was fed from these buffers
-#if FREEINK_UC8253_RESIDENT_ONLY && FREEINK_DRIVER_UC8253_X3
-  if (_driver == &uc8253X3Driver()) return;
-#endif
+  if (usesResidentStorage()) return;
   free(frameBuffer0);
   frameBuffer0 = nullptr;
   frameBuffer = nullptr;
@@ -481,9 +488,7 @@ void FreeInkDisplay::releaseBuffers() {
 }
 
 bool FreeInkDisplay::reallocBuffers() {
-#if FREEINK_UC8253_RESIDENT_ONLY && FREEINK_DRIVER_UC8253_X3
-  if (_driver == &uc8253X3Driver()) return false;
-#endif
+  if (usesResidentStorage()) return false;
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
   // While lent, frameBuffer0/1 still hold the block, so the slot checks below
   // would reattach it as frameBufferActive and memset the borrower's scratch.

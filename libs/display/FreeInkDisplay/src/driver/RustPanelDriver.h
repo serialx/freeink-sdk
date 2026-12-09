@@ -71,6 +71,7 @@ class RustPanelDriver : public PanelDriver {
 #if defined(XP_STRIP_RENDER) && XP_STRIP_RENDER
   XpDisplaySource* source_ = nullptr;
 #endif
+  bool supportsResidentSource() const;
   XpDisplayRequest request(uint32_t operation) const;
   uint32_t invoke(EpdBus* bus, const XpDisplayRequest& request) const;
   uint32_t invoke(EpdBus* bus, uint32_t operation) const;

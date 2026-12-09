@@ -2267,6 +2267,13 @@ inline bool selectDevice(Board which) {
   return true;
 }
 
+inline bool usesOptionalBandPath() {
+#if XP_BAND_PATH_UC8279D && FREEINK_DEVICE_X3 && CONFIG_IDF_TARGET_ESP32C3
+  return ACTIVE.board == Board::XteinkX3Uc8279 && ACTIVE.displayController == DisplayController::UC8279;
+#else
+  return false;
+#endif
+}
 inline bool isM5StackPaperColor() { return ACTIVE.board == Board::M5StackPaperColor; }
 inline bool isMurphyM3() { return ACTIVE.board == Board::MurphyM3; }
 inline bool isDeLink() { return ACTIVE.board == Board::DeLink; }

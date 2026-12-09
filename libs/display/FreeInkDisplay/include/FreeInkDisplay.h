@@ -512,6 +512,7 @@ class FreeInkDisplay {
   const uint8_t* consumePrevFrameFor(RefreshMode effectiveMode);
 #endif
 
+  bool usesResidentStorage() const;
   enum class PanelSel : uint8_t { X4, X3, M5 };
   PanelSel _panelSel = PanelSel::X4;
 
