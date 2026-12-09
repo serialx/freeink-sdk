@@ -12,7 +12,12 @@
 
 namespace freeink {
 void X3BandTransfer::prepare() {
-  buffer = static_cast<uint8_t*>(heap_caps_malloc(7920, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+#if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4
+  const size_t capacity = source->width / 8u * source->rows;
+#else
+  constexpr size_t capacity = 7920;
+#endif
+  buffer = static_cast<uint8_t*>(heap_caps_malloc(capacity, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   if (!buffer) return;
   if (esp_intr_alloc(ETS_SPI2_INTR_SOURCE, ESP_INTR_FLAG_IRAM, completed, this, &interrupt) != ESP_OK) {
     heap_caps_free(buffer);
@@ -115,13 +120,27 @@ bool X3BandTransfer::writePolled(const uint8_t* rows, size_t bytes) {
 bool X3BandTransfer::write(EpdBus& bus, const uint8_t* rows, size_t bytes) {
   drain();
   if (!bytes) return true;
+#if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4
+  const bool forward = source->width == 800;
+  if (forward ? bytes > 8000 : (bytes > 7920 || bytes % 99)) return false;
+#else
+  constexpr bool forward = false;
   if (bytes > 7920 || bytes % 99) return false;
+#endif
   panelCs = bus.pins().cs;
   digitalWrite(bus.pins().dc, HIGH);
   // A rejected interrupt registration/enable precedes this band's first byte.
-  if (!buffer || esp_intr_enable(interrupt) != ESP_OK) return writePolled(rows, bytes);
+  if (!buffer || esp_intr_enable(interrupt) != ESP_OK) {
+    if (!forward) return writePolled(rows, bytes);
+    SPI.writeBytes(rows, bytes);
+    return true;
+  }
   if (bytes % 4) memset(buffer + bytes, 0, 4 - bytes % 4);
-  for (size_t i = 0; i < bytes; i += 99) memcpy(buffer + i, rows + bytes - i - 99, 99);
+  if (forward) {
+    memcpy(buffer, rows, bytes);
+  } else {
+    for (size_t i = 0; i < bytes; i += 99) memcpy(buffer + i, rows + bytes - i - 99, 99);
+  }
   next = reinterpret_cast<uint32_t*>(buffer);
   remaining = bytes;
   active = true;
