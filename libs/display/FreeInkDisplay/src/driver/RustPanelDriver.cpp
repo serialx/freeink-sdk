@@ -722,7 +722,7 @@ uint32_t RustPanelDriver::invoke(EpdBus* bus, const XpDisplayRequest& r) const {
   if (bus && supportsResidentSource() && bus->_textTransfer) {
     ctx.transfer = bus->_textTransfer;
     ctx.transfer->finishGray();
-    ctx.grayBand = r.operation == XP_DISPLAY_OP_GRAY_STRIP && controller_ == XP_DISPLAY_UC8253_X3;
+    ctx.grayBand = r.operation == XP_DISPLAY_OP_GRAY_STRIP && controller_ != XP_DISPLAY_SSD1677;
   }
 #endif
   const auto table = busTable(ctx);
