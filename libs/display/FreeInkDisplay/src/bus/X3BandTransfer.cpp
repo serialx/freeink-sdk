@@ -69,7 +69,12 @@ void X3BandTransfer::completed(void* context) {
 void X3BandTransfer::drain() {
   if (!active) return;
   const uint32_t start = millis();
-  while (active && !pendingUpdate && millis() - start < 200) delay(1);
+  // Sleep while more than about one tick of bytes is left, then poll: the next band starts when the
+  // last burst ends instead of at the next scheduler tick.
+  constexpr uint16_t tickBytes = 1024;
+  while (active && !pendingUpdate && remaining > tickBytes && millis() - start < 200) delay(1);
+  while (active && !pendingUpdate && millis() - start < 200) {
+  }
   if (!active) return;
   // Drain a completed FIFO even when the notification was delayed or lost.
   esp_intr_disable(interrupt);
