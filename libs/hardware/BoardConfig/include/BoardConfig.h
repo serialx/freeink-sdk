@@ -2268,7 +2268,7 @@ inline bool selectDevice(Board which) {
 }
 
 inline bool usesSsd1677BandPath() {
-#if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
+#if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
   return ACTIVE.board == Board::XteinkX4 && ACTIVE.displayController == DisplayController::SSD1677;
 #else
   return false;

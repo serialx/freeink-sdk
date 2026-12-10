@@ -400,7 +400,7 @@ XpDisplayBus busTable(BusContext& ctx) {
           [](void* p, uint8_t v) { context(p).transaction.data(v); },
           [](void* p, const uint8_t* d, uint16_t n) {
             auto& ctx = context(p);
-#if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
+#if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
             if (ctx.transfer && ctx.transfer->source->width == 800) {
               if (!ctx.transfer->write(*ctx.bus, d, n)) ctx.transfer->abortSource();
               return;
@@ -410,7 +410,7 @@ XpDisplayBus busTable(BusContext& ctx) {
           },
           [](void* p) {
             auto& ctx = context(p);
-#if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
+#if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
             if (ctx.transfer && ctx.transfer->source->width == 800) ctx.transfer->drain();
 #endif
             ctx.transaction.end();
@@ -697,7 +697,7 @@ BusyPolarity RustPanelDriver::busyPolarity() const {
   }
 }
 bool RustPanelDriver::supportsResidentSource() const {
-#if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
+#if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
   if (controller_ == XP_DISPLAY_SSD1677) return BoardConfig::usesSsd1677BandPath();
 #endif
 #if FREEINK_DRIVER_UC8279 && CONFIG_IDF_TARGET_ESP32C3
@@ -737,7 +737,7 @@ uint32_t RustPanelDriver::invoke(EpdBus* bus, const XpDisplayRequest& r) const {
 #if FREEINK_DRIVER_UC8279
                        || (controller_ == XP_DISPLAY_UC8279_X3 && r.operation == XP_DISPLAY_OP_DISPLAY_WINDOW)
 #endif
-#if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
+#if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
                        || (controller_ == XP_DISPLAY_SSD1677 && r.operation == XP_DISPLAY_OP_DISPLAY_WINDOW)
 #endif
                            )) {

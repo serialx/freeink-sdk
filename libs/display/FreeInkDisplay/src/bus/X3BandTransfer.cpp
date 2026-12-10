@@ -13,7 +13,7 @@
 namespace freeink {
 void X3BandTransfer::prepare() {
   if (buffer) return;
-#if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4
+#if FREEINK_DEVICE_X4
   const size_t capacity = source->width / 8u * source->rows;
 #else
   constexpr size_t capacity = 7920;
@@ -126,7 +126,7 @@ bool X3BandTransfer::writePolled(const uint8_t* rows, size_t bytes) {
 bool X3BandTransfer::write(EpdBus& bus, const uint8_t* rows, size_t bytes) {
   drain();
   if (!bytes) return true;
-#if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4
+#if FREEINK_DEVICE_X4
   const bool forward = source->width == 800;
   if (forward ? bytes > 8000 : (bytes > 7920 || bytes % 99)) return false;
 #else

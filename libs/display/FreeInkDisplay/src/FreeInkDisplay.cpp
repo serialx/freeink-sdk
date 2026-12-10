@@ -257,7 +257,7 @@ bool FreeInkDisplay::usesResidentStorage() const {
 #if FREEINK_DRIVER_UC8253_X3 && FREEINK_UC8253_RESIDENT_ONLY
   if (_driver == &uc8253X3Driver()) return true;
 #endif
-#if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
+#if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
   if (_driver == &ssd1677Driver()) return BoardConfig::usesSsd1677BandPath();
 #endif
 #if FREEINK_DRIVER_UC8279 && CONFIG_IDF_TARGET_ESP32C3
