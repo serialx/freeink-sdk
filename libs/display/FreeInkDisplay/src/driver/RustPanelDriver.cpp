@@ -699,6 +699,8 @@ BusyPolarity RustPanelDriver::busyPolarity() const {
 bool RustPanelDriver::supportsResidentSource() const {
 #if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
   if (controller_ == XP_DISPLAY_SSD1677) return BoardConfig::usesSsd1677BandPath();
+  if (controller_ == XP_DISPLAY_UC8179 || controller_ == XP_DISPLAY_UC8279_X4)
+    return BoardConfig::usesUltraChipX4BandPath();
 #endif
 #if FREEINK_DRIVER_UC8279 && CONFIG_IDF_TARGET_ESP32C3
   if (controller_ == XP_DISPLAY_UC8279_X3) return BoardConfig::usesUc8279dBandPath();
@@ -738,7 +740,9 @@ uint32_t RustPanelDriver::invoke(EpdBus* bus, const XpDisplayRequest& r) const {
                        || (controller_ == XP_DISPLAY_UC8279_X3 && r.operation == XP_DISPLAY_OP_DISPLAY_WINDOW)
 #endif
 #if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
-                       || (controller_ == XP_DISPLAY_SSD1677 && r.operation == XP_DISPLAY_OP_DISPLAY_WINDOW)
+                       || (BoardConfig::usesX4BandPath() && r.operation == XP_DISPLAY_OP_DISPLAY_WINDOW) ||
+                       (BoardConfig::usesUltraChipX4BandPath() &&
+                        (r.operation == XP_DISPLAY_OP_GRAY_DISPLAY || r.operation == XP_DISPLAY_OP_GRAY_CALIBRATE))
 #endif
                            )) {
     auto resident = r;
@@ -796,7 +800,13 @@ bool RustPanelDriver::displayCommitted() const {
 bool RustPanelDriver::hasPendingMaintenance() const {
   return invoke(nullptr, XP_DISPLAY_OP_QUERY) & XP_DISPLAY_RESULT_MAINTENANCE;
 }
-void RustPanelDriver::begin(EpdBus& bus) { invoke(&bus, XP_DISPLAY_OP_BEGIN); }
+void RustPanelDriver::begin(EpdBus& bus) {
+  auto r = request(XP_DISPLAY_OP_BEGIN);
+#if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
+  if (BoardConfig::usesUltraChipX4BandPath()) r.flags |= XP_DISPLAY_FLAG_RESIDENT_SOURCE;
+#endif
+  invoke(&bus, r);
+}
 void RustPanelDriver::deepSleep(EpdBus& bus) { invoke(&bus, XP_DISPLAY_OP_SLEEP); }
 void RustPanelDriver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) {
   auto r = request(XP_DISPLAY_OP_DISPLAY);
@@ -1050,8 +1060,8 @@ void freeink::RustPanelDriver::swapIdleResidentSource(EpdBus& bus, X3BandTransfe
 
 freeink::X3BandTransfer* freeink::RustPanelDriver::prepareResidentTextSource(EpdBus& bus, XpDisplaySource& source) {
   if (!supportsResidentSource() || !storage_ || bus._textTransfer || !source.paint || !source.scratch ||
-      source.struct_size != sizeof(source) || source.width != width_ || source.rows != 80 ||
-      source.capacity < width_ / 8u * 80u)
+      (source.struct_size != sizeof(source) && source.struct_size != sizeof(XpDisplayPlaneSource)) ||
+      source.width != width_ || source.rows != 80 || source.capacity < width_ / 8u * 80u)
     return nullptr;
   // Burst resources are optional and taken at install, after a pending baseline released them.
   return new (std::nothrow) X3BandTransfer(&source);

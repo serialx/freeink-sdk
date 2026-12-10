@@ -259,6 +259,7 @@ bool FreeInkDisplay::usesResidentStorage() const {
 #endif
 #if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
   if (_driver == &ssd1677Driver()) return BoardConfig::usesSsd1677BandPath();
+  if (_driver == &uc8179Driver() || _driver == &uc8279X4Driver()) return BoardConfig::usesUltraChipX4BandPath();
 #endif
 #if FREEINK_DRIVER_UC8279 && CONFIG_IDF_TARGET_ESP32C3
   if (_driver == &uc8279Driver()) return BoardConfig::usesUc8279dBandPath();
@@ -768,6 +769,10 @@ void FreeInkDisplay::displayAsyncImpl(RefreshMode mode, bool turnOffScreen, bool
   DisplayPmLock pmLock;
   syncPendingAsync();
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
+#if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
+  // The installed source stays valid through finish, including a deferred toolbar baseline.
+  noShadow |= BoardConfig::usesUltraChipX4BandPath();
+#endif
   if (noShadow) {
     // Shadow-free contract: the caller keeps the framebuffer untouched until
     // the refresh completes and rebuilds the differential baseline itself
