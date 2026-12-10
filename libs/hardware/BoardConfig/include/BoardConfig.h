@@ -2275,13 +2275,13 @@ inline bool usesSsd1677BandPath() {
 #endif
 }
 inline bool usesUc8279dBandPath() {
-#if XP_BAND_PATH_UC8279D && FREEINK_DEVICE_X3 && CONFIG_IDF_TARGET_ESP32C3
+#if FREEINK_DEVICE_X3 && CONFIG_IDF_TARGET_ESP32C3
   return ACTIVE.board == Board::XteinkX3Uc8279 && ACTIVE.displayController == DisplayController::UC8279;
 #else
   return false;
 #endif
 }
-inline bool usesOptionalBandPath() { return usesSsd1677BandPath() || usesUc8279dBandPath(); }
+inline bool usesDetectedBandPath() { return usesSsd1677BandPath() || usesUc8279dBandPath(); }
 inline bool isM5StackPaperColor() { return ACTIVE.board == Board::M5StackPaperColor; }
 inline bool isMurphyM3() { return ACTIVE.board == Board::MurphyM3; }
 inline bool isDeLink() { return ACTIVE.board == Board::DeLink; }

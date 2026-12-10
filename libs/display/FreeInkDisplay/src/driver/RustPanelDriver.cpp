@@ -700,7 +700,7 @@ bool RustPanelDriver::supportsResidentSource() const {
 #if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
   if (controller_ == XP_DISPLAY_SSD1677) return BoardConfig::usesSsd1677BandPath();
 #endif
-#if XP_BAND_PATH_UC8279D && FREEINK_DRIVER_UC8279 && CONFIG_IDF_TARGET_ESP32C3
+#if FREEINK_DRIVER_UC8279 && CONFIG_IDF_TARGET_ESP32C3
   if (controller_ == XP_DISPLAY_UC8279_X3) return BoardConfig::usesUc8279dBandPath();
 #endif
   return controller_ == XP_DISPLAY_UC8253_X3;
@@ -734,7 +734,7 @@ uint32_t RustPanelDriver::invoke(EpdBus* bus, const XpDisplayRequest& r) const {
                        ((r.data || FREEINK_UC8253_RESIDENT_ONLY) &&
                         (r.operation == XP_DISPLAY_OP_GRAY_LSB || r.operation == XP_DISPLAY_OP_GRAY_MSB)) ||
                        r.operation == XP_DISPLAY_OP_GRAY_CLEANUP
-#if XP_BAND_PATH_UC8279D
+#if FREEINK_DRIVER_UC8279
                        || (controller_ == XP_DISPLAY_UC8279_X3 && r.operation == XP_DISPLAY_OP_DISPLAY_WINDOW)
 #endif
 #if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3

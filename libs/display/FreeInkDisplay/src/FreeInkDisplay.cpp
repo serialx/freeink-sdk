@@ -260,7 +260,7 @@ bool FreeInkDisplay::usesResidentStorage() const {
 #if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
   if (_driver == &ssd1677Driver()) return BoardConfig::usesSsd1677BandPath();
 #endif
-#if XP_BAND_PATH_UC8279D && FREEINK_DRIVER_UC8279 && CONFIG_IDF_TARGET_ESP32C3
+#if FREEINK_DRIVER_UC8279 && CONFIG_IDF_TARGET_ESP32C3
   if (_driver == &uc8279Driver()) return BoardConfig::usesUc8279dBandPath();
 #endif
   return false;
@@ -1248,7 +1248,7 @@ bool freeink::FreeInkDisplay::hasResidentBaseline() const {
 
 bool freeink::FreeInkDisplay::deferResidentBaseline(DeferredBaseline* source) {
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
-  if ((_panelSel != PanelSel::X3 && !BoardConfig::usesOptionalBandPath()) || !_driver || !_refreshPending ||
+  if ((_panelSel != PanelSel::X3 && !BoardConfig::usesDetectedBandPath()) || !_driver || !_refreshPending ||
       _baselineFromSource || _pendingSingleBufferFrame != frameBuffer)
     return false;
   if (!source || !_bus.hasResidentSource()) return false;
@@ -1262,7 +1262,7 @@ bool freeink::FreeInkDisplay::deferResidentBaseline(DeferredBaseline* source) {
 #endif
 }
 bool freeink::FreeInkDisplay::setResidentTextSource(XpDisplaySource* source, bool replacePendingBaseline) {
-  if ((_panelSel != PanelSel::X3 && !BoardConfig::usesOptionalBandPath()) || !_driver) return false;
+  if ((_panelSel != PanelSel::X3 && !BoardConfig::usesDetectedBandPath()) || !_driver) return false;
   auto* panel = static_cast<RustPanelDriver*>(_driver);
   if (!source) {
     syncPendingAsync();
@@ -1287,7 +1287,7 @@ void freeink::FreeInkDisplay::swapIdleResidentSource(X3BandTransfer*& standby) {
   RustPanelDriver::swapIdleResidentSource(_bus, standby);
 }
 void freeink::FreeInkDisplay::abandonResidentText() {
-  if ((_panelSel == PanelSel::X3 || BoardConfig::usesOptionalBandPath()) && _driver)
+  if ((_panelSel == PanelSel::X3 || BoardConfig::usesDetectedBandPath()) && _driver)
     static_cast<RustPanelDriver*>(_driver)->abandonResidentText(_bus);
 }
 #endif

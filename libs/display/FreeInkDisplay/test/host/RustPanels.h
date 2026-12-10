@@ -15,5 +15,4 @@ struct TestPanel : private TestPanelStorage, freeink::RustPanelDriver {
 using TestSsd1677 = TestPanel<XP_DISPLAY_SSD1677>;
 using TestUc8179 = TestPanel<XP_DISPLAY_UC8179>;
 using TestUc8279X4 = TestPanel<XP_DISPLAY_UC8279_X4>;
-using TestUc8279 = TestPanel<XP_DISPLAY_UC8279_X3>;
 using TestUc8253 = TestPanel<XP_DISPLAY_UC8253_X3>;
