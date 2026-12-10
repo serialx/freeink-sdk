@@ -1042,9 +1042,10 @@ bool freeink::RustPanelDriver::setFrameSource(XpDisplaySource* source) {
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
 void freeink::RustPanelDriver::swapIdleResidentSource(EpdBus& bus, X3BandTransfer*& standby) {
   assert((standby == nullptr) != (bus._textTransfer == nullptr));
-  // Drop optional burst scratch and the interrupt. The restored transfer runs polled.
+  // Only the installed transfer holds the optional burst scratch and the interrupt.
   if (bus._textTransfer) bus._textTransfer->release();
   std::swap(bus._textTransfer, standby);
+  if (bus._textTransfer) bus._textTransfer->prepare();
 }
 
 freeink::X3BandTransfer* freeink::RustPanelDriver::prepareResidentTextSource(EpdBus& bus, XpDisplaySource& source) {
@@ -1052,9 +1053,8 @@ freeink::X3BandTransfer* freeink::RustPanelDriver::prepareResidentTextSource(Epd
       source.struct_size != sizeof(source) || source.width != width_ || source.rows != 80 ||
       source.capacity < width_ / 8u * 80u)
     return nullptr;
-  auto* transfer = new (std::nothrow) X3BandTransfer(&source);
-  if (transfer) transfer->prepare();
-  return transfer;
+  // Burst resources are optional and taken at install, after a pending baseline released them.
+  return new (std::nothrow) X3BandTransfer(&source);
 }
 
 bool freeink::RustPanelDriver::setResidentTextSource(EpdBus& bus, XpDisplaySource* source) {

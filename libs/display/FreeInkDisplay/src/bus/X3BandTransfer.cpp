@@ -12,6 +12,7 @@
 
 namespace freeink {
 void X3BandTransfer::prepare() {
+  if (buffer) return;
 #if XP_BAND_PATH_SSD1677 && FREEINK_DEVICE_X4
   const size_t capacity = source->width / 8u * source->rows;
 #else
