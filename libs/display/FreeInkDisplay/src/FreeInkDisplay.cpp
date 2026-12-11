@@ -1213,7 +1213,7 @@ void FreeInkDisplay::deepSleep() {
 // ============================================================================
 
 void FreeInkDisplay::saveFrameBufferAsPBM(const char* filename) {
-#ifndef ARDUINO
+#if !defined(ARDUINO) && !FREEINK_BAND_ONLY
   const uint8_t* buffer = getFrameBuffer();
   std::ofstream file(filename, std::ios::binary);
   if (!file) return;
