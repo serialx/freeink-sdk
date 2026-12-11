@@ -108,12 +108,12 @@ void X3BandTransfer::waitForBurst() {
   waitUntilClear(SPI_USR);
 }
 
-bool X3BandTransfer::writePolled(const uint8_t* rows, size_t bytes) {
+bool X3BandTransfer::writePolled(const uint8_t* rows, size_t bytes, size_t first, size_t columns) {
   alignas(4) uint32_t words[16]{};
   for (size_t end = bytes; end; end -= 99) {
-    for (size_t offset = 0; offset < 99; offset += sizeof(words)) {
-      const size_t count = std::min(sizeof(words), 99 - offset);
-      memcpy(words, rows + end - 99 + offset, count);
+    for (size_t offset = 0; offset < columns; offset += sizeof(words)) {
+      const size_t count = std::min(sizeof(words), columns - offset);
+      memcpy(words, rows + end - 99 + first + offset, count);
       next = words;
       remaining = count;
       launch();
@@ -123,7 +123,7 @@ bool X3BandTransfer::writePolled(const uint8_t* rows, size_t bytes) {
   return true;
 }
 
-bool X3BandTransfer::write(EpdBus& bus, const uint8_t* rows, size_t bytes) {
+bool X3BandTransfer::write(EpdBus& bus, const uint8_t* rows, size_t bytes, size_t first, size_t columns) {
   drain();
   if (!bytes) return true;
 #if FREEINK_DEVICE_X4
@@ -133,22 +133,26 @@ bool X3BandTransfer::write(EpdBus& bus, const uint8_t* rows, size_t bytes) {
   constexpr bool forward = false;
   if (bytes > 7920 || bytes % 99) return false;
 #endif
+  if (columns == 0 || columns > 99 || first > 99 - columns || (forward && (first || columns != 99))) return false;
   panelCs = bus.pins().cs;
   digitalWrite(bus.pins().dc, HIGH);
   // A rejected interrupt registration/enable precedes this band's first byte.
   if (!buffer || esp_intr_enable(interrupt) != ESP_OK) {
-    if (!forward) return writePolled(rows, bytes);
+    if (!forward) return writePolled(rows, bytes, first, columns);
     SPI.writeBytes(rows, bytes);
     return true;
   }
-  if (bytes % 4) memset(buffer + bytes, 0, 4 - bytes % 4);
+  const size_t packed = forward ? bytes : bytes / 99 * columns;
+  if (packed % 4) memset(buffer + packed, 0, 4 - packed % 4);
   if (forward) {
     memcpy(buffer, rows, bytes);
   } else {
-    for (size_t i = 0; i < bytes; i += 99) memcpy(buffer + i, rows + bytes - i - 99, 99);
+    for (size_t end = bytes, out = 0; end; end -= 99, out += columns) {
+      memcpy(buffer + out, rows + end - 99 + first, columns);
+    }
   }
   next = reinterpret_cast<uint32_t*>(buffer);
-  remaining = bytes;
+  remaining = packed;
   active = true;
   GPSPI2.dma_int_clr.trans_done = 1;
   launch();

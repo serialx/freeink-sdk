@@ -501,6 +501,11 @@ XpDisplayBus busTable(BusContext& ctx) {
 void RustPanelDriver::abandonResidentText(EpdBus& bus) {
   if (bus._textTransfer) bus._textTransfer->abortSource();
 }
+// Source rows stay 99 bytes wide. Copy the requested byte columns before returning.
+extern "C" bool freeink_x3_reverse_columns(void* p, const uint8_t* data, size_t size, uint8_t first, uint8_t columns) {
+  auto& ctx = context(p);
+  return ctx.transfer && ctx.transfer->write(*ctx.bus, data, size, first, columns);
+}
 extern "C" bool freeink_x3_reverse_band(void* p, const uint8_t* data, size_t size) {
   auto& ctx = context(p);
   return ctx.transfer && ctx.transfer->write(*ctx.bus, data, size);
@@ -1060,7 +1065,8 @@ void freeink::RustPanelDriver::swapIdleResidentSource(EpdBus& bus, X3BandTransfe
 
 freeink::X3BandTransfer* freeink::RustPanelDriver::prepareResidentTextSource(EpdBus& bus, XpDisplaySource& source) {
   if (!supportsResidentSource() || !storage_ || bus._textTransfer || !source.paint || !source.scratch ||
-      (source.struct_size != sizeof(source) && source.struct_size != sizeof(XpDisplayPlaneSource)) ||
+      (source.struct_size != sizeof(source) && source.struct_size != sizeof(XpDisplayPlaneSource) &&
+       source.struct_size != sizeof(XpDisplayHomeSource)) ||
       source.width != width_ || source.rows != 80 || source.capacity < width_ / 8u * 80u)
     return nullptr;
   // Burst resources are optional and taken at install, after a pending baseline released them.

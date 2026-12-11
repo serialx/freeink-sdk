@@ -19,7 +19,7 @@ class X3BandTransfer {
   XpDisplaySource* source;
   void prepare();
   void release();
-  bool write(EpdBus& bus, const uint8_t* rows, size_t bytes);
+  bool write(EpdBus& bus, const uint8_t* rows, size_t bytes, size_t first = 0, size_t columns = 99);
   void drain();
   void finishGray();
   EpdBus::Transaction grayTransaction;
@@ -32,7 +32,7 @@ class X3BandTransfer {
   uint8_t* buffer = nullptr;
   static void IRAM_ATTR completed(void* context);
   void IRAM_ATTR launch();
-  bool writePolled(const uint8_t* rows, size_t bytes);
+  bool writePolled(const uint8_t* rows, size_t bytes, size_t first, size_t columns);
   void waitForBurst();
   void waitUntilClear(uint32_t mask);
   intr_handle_t interrupt = nullptr;
