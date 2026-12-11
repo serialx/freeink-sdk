@@ -124,14 +124,7 @@ void invertBytes(uint8_t* buffer, const uint32_t size) {
 }
 }  // namespace
 
-FreeInkDisplay::FreeInkDisplay(int8_t, int8_t, int8_t, int8_t, int8_t, int8_t)
-    : frameBuffer(nullptr)
-#ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
-      ,
-      frameBufferActive(nullptr)
-#endif
-{
-}
+FreeInkDisplay::FreeInkDisplay(int8_t, int8_t, int8_t, int8_t, int8_t, int8_t) {}
 
 void FreeInkDisplay::setDisplayX3() {
   _panelSel = PanelSel::X3;
@@ -253,6 +246,7 @@ void FreeInkDisplay::selectDriver() {
 
 const char* FreeInkDisplay::getControllerName() const { return _driver ? _driver->controllerName() : nullptr; }
 
+#if !FREEINK_BAND_ONLY
 bool FreeInkDisplay::usesResidentStorage() const {
 #if FREEINK_DRIVER_UC8253_X3 && FREEINK_UC8253_RESIDENT_ONLY
   if (_driver == &uc8253X3Driver()) return true;
@@ -266,6 +260,8 @@ bool FreeInkDisplay::usesResidentStorage() const {
 #endif
   return false;
 }
+
+#endif
 
 void FreeInkDisplay::begin() {
   cancelGrayscalePass();
@@ -291,6 +287,7 @@ void FreeInkDisplay::begin() {
   displayWidthBytes = geom.widthBytes;
   bufferSize = geom.bufferSize;
 
+#if !FREEINK_BAND_ONLY
   if (usesResidentStorage()) {
     _driver->begin(_bus);
     return;
@@ -307,6 +304,7 @@ void FreeInkDisplay::begin() {
   if (frameBuffer1) memset(frameBuffer1, 0xFF, bufferSize);
 #endif
 
+#endif
   _driver->begin(_bus);
 }
 
@@ -452,6 +450,7 @@ void FreeInkDisplay::syncWriteBufferFromActive() const {
 #endif
 }
 
+#if !FREEINK_BAND_ONLY
 uint8_t* FreeInkDisplay::allocFrameBufferStorage() const {
   // MEMFIX-PORT: runtime-sized framebuffer (~4-5 KB on X4); portable SDK change
   // Sized to the RUNTIME panel, not MAX_BUFFER_SIZE: the dual-panel C3 binary
@@ -530,6 +529,8 @@ void FreeInkDisplay::returnBuildStorage() {
   if (frameBuffer0 != nullptr) memset(frameBuffer0, 0xFF, bufferSize);  // build clobbered it
   _shadowValid = false;
 }
+
+#endif
 
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
 // Secondary-buffer release/realloc is available on every dual-buffer build, not
@@ -721,9 +722,13 @@ void FreeInkDisplay::displayBuffer(RefreshMode mode, bool turnOffScreen) {
 #else
   constexpr bool wirePolarity = false;
 #endif
+#if !FREEINK_BAND_ONLY
   if (_inverted && !wirePolarity) invertBytes(frameBuffer, bufferSize);
+#endif
   _driver->display(_bus, frameBuffer, nullptr, toInternal(mode), turnOffScreen);
+#if !FREEINK_BAND_ONLY
   if (_inverted && !wirePolarity) invertBytes(frameBuffer, bufferSize);
+#endif
   // The blocking path resynced the controller's baseline from the live
   // framebuffer; the async shadow no longer matches what is displayed.
   _shadowValid = false;
@@ -773,6 +778,10 @@ void FreeInkDisplay::displayAsyncImpl(RefreshMode mode, bool turnOffScreen, bool
   // The installed source stays valid through finish, including a deferred toolbar baseline.
   noShadow |= BoardConfig::usesUltraChipX4BandPath();
 #endif
+#if FREEINK_BAND_ONLY
+  _refreshPending = _driver->displayStart(_bus, nullptr, nullptr, toInternal(mode), turnOffScreen);
+  _pendingSingleBufferFrame = nullptr;
+#else
   if (noShadow) {
     // Shadow-free contract: the caller keeps the framebuffer untouched until
     // the refresh completes and rebuilds the differential baseline itself
@@ -807,6 +816,7 @@ void FreeInkDisplay::displayAsyncImpl(RefreshMode mode, bool turnOffScreen, bool
   memcpy(_asyncShadow, frameBuffer, bufferSize);
   _pendingSingleBufferFrame = _asyncShadow;
   _shadowValid = true;
+#endif
 #else
   (void)noShadow;  // dual-buffer: the secondary buffer is the baseline; no shadow exists
   const RefreshMode effMode = resolveReleasedMode(mode);

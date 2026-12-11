@@ -471,7 +471,9 @@ class FreeInkDisplay {
   void cancelGrayscalePass();
   bool acceptGrayscaleRows(unsigned plane, const uint8_t* data, uint16_t y, uint16_t rows);
   bool _refreshPending = false;
+#if !FREEINK_BAND_ONLY
   uint8_t* _asyncShadow = nullptr;
+#endif
   bool _shadowValid = false;
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
   // Frame submitted to the pending update: the shadow for redraw-safe async,
@@ -487,7 +489,10 @@ class FreeInkDisplay {
   const uint8_t* _pendingSingleBufferFrame = nullptr;
 #endif
 #endif
+#if !FREEINK_BAND_ONLY
   bool _buildLent = false;  // framebuffer storage lent to a build (see lendBuildStorage)
+
+#endif
 
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
   // Secondary buffer lent to the host (see borrowSecondaryBuffer): the block
@@ -533,8 +538,12 @@ class FreeInkDisplay {
 
   // Buffered controllers own this allocation. On the resident-only X3 UC8253,
   // the active transfer supplies each band directly.
+#if FREEINK_BAND_ONLY
+  static constexpr uint8_t* frameBuffer = nullptr;
+#else
   uint8_t* frameBuffer0 = nullptr;
   uint8_t* frameBuffer = nullptr;
+#endif
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
   uint8_t* frameBuffer1 = nullptr;
   uint8_t* frameBufferActive = nullptr;
