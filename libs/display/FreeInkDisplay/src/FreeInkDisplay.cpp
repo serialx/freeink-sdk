@@ -716,13 +716,13 @@ void FreeInkDisplay::displayBuffer(RefreshMode mode, bool turnOffScreen) {
     mode = HALF_REFRESH;
   }
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
+#if !FREEINK_BAND_ONLY
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
   // An installed UC8253 source supplies the complete plane in wire polarity.
   const bool wirePolarity = _bus.hasResidentSource();
 #else
   constexpr bool wirePolarity = false;
 #endif
-#if !FREEINK_BAND_ONLY
   if (_inverted && !wirePolarity) invertBytes(frameBuffer, bufferSize);
 #endif
   _driver->display(_bus, frameBuffer, nullptr, toInternal(mode), turnOffScreen);
@@ -774,14 +774,15 @@ void FreeInkDisplay::displayAsyncImpl(RefreshMode mode, bool turnOffScreen, bool
   DisplayPmLock pmLock;
   syncPendingAsync();
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
+#if FREEINK_BAND_ONLY
+  (void)noShadow;
+  _refreshPending = _driver->displayStart(_bus, nullptr, nullptr, toInternal(mode), turnOffScreen);
+  _pendingSingleBufferFrame = nullptr;
+#else
 #if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
   // The installed source stays valid through finish, including a deferred toolbar baseline.
   noShadow |= BoardConfig::usesUltraChipX4BandPath();
 #endif
-#if FREEINK_BAND_ONLY
-  _refreshPending = _driver->displayStart(_bus, nullptr, nullptr, toInternal(mode), turnOffScreen);
-  _pendingSingleBufferFrame = nullptr;
-#else
   if (noShadow) {
     // Shadow-free contract: the caller keeps the framebuffer untouched until
     // the refresh completes and rebuilds the differential baseline itself

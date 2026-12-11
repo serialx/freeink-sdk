@@ -348,8 +348,13 @@ class FreeInkDisplay {
   }
 
   // Access to frame buffer
+#if FREEINK_BAND_ONLY
+  static constexpr uint8_t* getFrameBuffer() { return nullptr; }
+  static constexpr bool framebufferReady() { return false; }
+#else
   uint8_t* getFrameBuffer() const { return frameBuffer; }
   bool framebufferReady() const { return frameBuffer != nullptr; }
+#endif
 
   // Copy the just-displayed frame (frameBufferActive) back into the write buffer.
   // displayBuffer() ends with swapBuffers(), so the write buffer would otherwise
