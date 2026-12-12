@@ -20,7 +20,7 @@ class X3BandTransfer;
 
 // BUSY line conventions differ by controller family.
 enum class BusyPolarity : uint8_t {
-  ActiveHigh,      // SSD1677 (X4 / de-link): busy while HIGH
+  ActiveHigh,      // SSD1677 (X4 / Silkscreen): busy while HIGH
   ActiveLow,       // ED2208 (M5 PaperColor): busy while LOW
   X3TwoPhase,      // UC8253 (X3): wait for the LOW edge, then wait back to HIGH
   UcIdleHigh,      // UC8179/UC8279 X4 Pro: delay one tick, then wait until BUSY_N is HIGH
@@ -209,6 +209,12 @@ class EpdBus {
   // widthBytes), as one CS-low burst. No framebuffer touched.
   void fillPlane(uint8_t ramCmd, uint8_t fillByte, uint16_t height, uint16_t widthBytes);
 
+  // Sends command `c`, then reads `len` bytes back on the SDA (MOSI) line,
+  // bit-banged. UC81xx controllers answer read commands on SDA, so no MISO wire
+  // is needed. The SPI peripheral is stopped for the read and started again
+  // afterwards, so do not call this while another device is using the bus.
+  void readHalfDuplex(uint8_t c, uint8_t* out, uint8_t len);
+
   const EpdPins& pins() const { return _pins; }
 #if CONFIG_IDF_TARGET_ESP32C3
   bool hasResidentSource() const { return _textTransfer != nullptr; }
@@ -258,6 +264,7 @@ class EpdBus {
   uint32_t _spiHz = 20000000;
 #endif
   int8_t _coCs = -1;
+  int8_t _spiMiso = -1;
 };
 
 }  // namespace freeink

@@ -14,6 +14,7 @@ enum PiccoPanel : uint8_t {
   PiccoOpm040b3 = 3,
   PiccoSe0400nqw47 = 4,  // the stock "SSD2677" driver path (Ssd2677Driver)
 };
+const char* piccoPanelName();
 uint8_t piccoProbePanel();
 #endif
 

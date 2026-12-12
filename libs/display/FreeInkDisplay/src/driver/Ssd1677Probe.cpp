@@ -136,6 +136,12 @@ static uint8_t piccoClassify(const uint8_t id[10]) {
   return PiccoUnknown;
 }
 
+const char* piccoPanelName() {
+  static const char* const names[] = {nullptr, "YRD0426", "DEPG0397", "OPM040B3", "SE0400NQW47"};
+  const uint8_t panel = BoardConfig::ACTIVE.displayControllerVariant;
+  return panel < sizeof(names) / sizeof(names[0]) ? names[panel] : nullptr;
+}
+
 uint8_t piccoProbePanel() {
   static bool probed = false;
   if (probed) return BoardConfig::ACTIVE.displayControllerVariant;
