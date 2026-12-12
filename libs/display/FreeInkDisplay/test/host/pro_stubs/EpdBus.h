@@ -23,6 +23,7 @@ class EpdBus {
     std::vector<uint8_t> bytes;
     unsigned transactions = 0;
     unsigned long elapsedMs = fakeDelayMs;
+    bool combined = false;
   };
   class Transaction {
    public:
@@ -130,13 +131,13 @@ class EpdBus {
     writes.back().bytes.assign(size_t(h) * wb, v);
   }
   void cmdData2(uint8_t c, uint8_t a, uint8_t b) {
-    cmd(c);
-    data(a);
-    data(b);
+    const uint8_t pair[] = {a, b};
+    cmdData(c, pair, 2);
   }
   void cmdData(uint8_t c, const uint8_t* p, uint16_t n) {
     cmd(c);
     data(p, n);
+    writes.back().combined = true;
   }
   void reset(uint16_t = 0) {}
   void waitBusy(BusyPolarity polarity, const char* tag) {
@@ -149,6 +150,7 @@ class EpdBus {
     assert(command == 0x81 && length == 1);
     *data = reading;
     writes.push_back({command, {reading}, 1});
+    writes.back().combined = true;
   }
   void waitBusy(const char* = nullptr) {
     if (!writes.empty() && writes.back().command == 0x80) measurementMs += runMs;

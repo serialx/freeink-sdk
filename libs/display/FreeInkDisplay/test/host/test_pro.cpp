@@ -75,13 +75,13 @@ static void testUc8279X4Window() {
   fakeBusyHighSamples = 2;
   driver.displayWindow(bus, next.data(), nullptr, 264, 154, 24, 18, true);
   checkRegion(regional);
-  // Upstream 5e94fe74: full NEW, regional DRF, full OLD, then analog power-off.
+  // Upstream ebbd3f59: full NEW, regional DRF, full OLD, then analog power-off.
   Bytes commands;
   for (const auto& write : bus.writes) commands.push_back(write.command);
   assert(commands == Bytes({0x13, 0x50, 0xe0, 0xe5, 0x03, 0xe1, 0x91, 0x90, 0x00, 0x12, 0x92, 0x10, 0x02}));
   assert(bus.writes[1].bytes == Bytes({0xd7}) && bus.writes[2].bytes == Bytes({0x02}));
-  assert(bus.writes[3].bytes == Bytes({0x5a}) && bus.writes[4].bytes == Bytes({0x20}));
-  assert(bus.writes[5].bytes == Bytes({0x02}) && bus.writes[8].bytes == Bytes({0x17, 0x4d}));
+  assert(bus.writes[3].bytes == Bytes({0x5a}) && bus.writes[4].bytes == Bytes({0x00}));
+  assert(bus.writes[5].bytes == Bytes({0x02}) && bus.writes[8].bytes == Bytes({0x17, 0x48}));
   assert(bus.refreshWaitWriteCounts == std::vector<size_t>{10});
   assert(bus.refreshWaitElapsedMs == std::vector<unsigned long>{warm + 2});
   assert(bus.busyWaitWriteCounts == std::vector<size_t>{13});
@@ -101,11 +101,11 @@ static void testUc8279X4Window() {
   checkRegion(Bytes({0x03, 0x18, 0x03, 0x1f, 0x02, 0x57, 0x02, 0x57, 0x01}));
   assert(bus.busyWaitWriteCounts == std::vector<size_t>{7});
   assert(bus.busyWaitElapsedMs == std::vector<unsigned long>{cold});
-  assert(bus.writes[6].command == 0x04 && bus.writes[7].command == 0x91);
-  assert(bus.refreshWaitWriteCounts == std::vector<size_t>{11});
+  assert(bus.writes[6].command == 0x04 && bus.writes[7].command == 0x82 && bus.writes[8].command == 0x91);
+  assert(bus.refreshWaitWriteCounts == std::vector<size_t>{12});
   assert(bus.refreshWaitElapsedMs == std::vector<unsigned long>{cold + 2});
-  assert(bus.writes[10].command == 0x12 && bus.writes[10].elapsedMs == cold);
-  assert(bus.writes[11].command == 0x92 && bus.writes[11].elapsedMs == cold + 2);
+  assert(bus.writes[11].command == 0x12 && bus.writes[11].elapsedMs == cold);
+  assert(bus.writes[12].command == 0x92 && bus.writes[12].elapsedMs == cold + 2);
   assert(fakeOneMsDelays == coldPolls + 2 && fakeBusyHighSamples == 0);
   assert(bus.oldAtRefresh == padded(prior) && bus.newAtRefresh == padded(next) && bus.oldPlane == padded(next));
 
@@ -113,8 +113,8 @@ static void testUc8279X4Window() {
   driver.displayWindow(bus, next.data(), nullptr, 0, 0, 800, 480, false);
   checkRegion(whole);
 
-  for (const auto& xw : {std::pair{265, 24}, std::pair{264, 25}, std::pair{792, 16}, std::pair{65528, 24},
-                         std::pair{264, 0}}) {
+  for (const auto& xw :
+       {std::pair{265, 24}, std::pair{264, 25}, std::pair{792, 16}, std::pair{65528, 24}, std::pair{264, 0}}) {
     bus.clear();
     driver.displayWindow(bus, next.data(), nullptr, xw.first, 154, xw.second, 18, false);
     checkRegion(whole);
@@ -135,10 +135,10 @@ static void testUc8279X4Window() {
   checkRegion(whole);  // Post-gray re-drive must reach the whole panel.
   commands.clear();
   for (const auto& write : bus.writes) commands.push_back(write.command);
-  assert(commands == Bytes({0x13, 0x91, 0x90, 0x00, 0x03, 0xe1, 0x50, 0xe0, 0xe5,
-                            0x20, 0x21, 0x22, 0x23, 0x24, 0x12, 0x92, 0x10}));
-  assert(bus.writes[3].bytes == Bytes({0x37, 0x4d}));  // REG LUTs, not OTP DU.
-  assert(bus.busyWaitWriteCounts == std::vector<size_t>({0, 1, 15}));
+  assert(commands == Bytes({0x13, 0x91, 0x90, 0x00, 0x03, 0xe1, 0x50, 0xe0, 0xe5, 0x20, 0x21, 0x22, 0x23, 0x24, 0x82,
+                            0x12, 0x92, 0x10}));
+  assert(bus.writes[3].bytes == Bytes({0x37, 0x48}));  // REG LUTs, not OTP DU.
+  assert(bus.busyWaitWriteCounts == std::vector<size_t>({0, 1, 16}));
   assert(bus.refreshWaitWriteCounts.empty());
   assert(bus.oldAtRefresh == padded(next) && bus.newAtRefresh == padded(next) && bus.oldPlane == padded(next));
 

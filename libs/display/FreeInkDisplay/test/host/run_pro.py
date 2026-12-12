@@ -18,9 +18,9 @@ with tempfile.TemporaryDirectory(prefix="freeink-pro-") as directory:
             subprocess.run([str(exe), *args], check=True)
         trace = root / f'uc8279-window-{single}.trace'
         subprocess.run([str(exe), 'window'], env={**os.environ, 'FREEINK_RECORD_TRACE': str(trace)}, check=True)
-        # Upstream 5e94fe7480f019c89fbf691aef87523eb1b46704, Uc8279X4Driver.cpp and its
+        # Upstream ebbd3f59a2d3488bc64797193b599ef754ec8fe1, Uc8279X4Driver.cpp and its
         # upstream LUT headers, executing testUc8279X4Window with the same recording bus.
-        check_trace(trace, 2522828, 'c82c539d697f16ec27c067200e26ed1cd3f6691a818dfc9f8079b65a3f9b51ea')
+        check_trace(trace, 2522934, '9bdbe4431c702fdba87bf30c3479595accbcd85e467f96291888bda1472aa11f')
     exe = compile_test(root, HERE / 'test_controller_identity.cpp', flags, facade=True)
     subprocess.run([str(exe)], check=True)
     print('SSD1677/UC8179/UC8279 facade controller identity and unselected state passed')

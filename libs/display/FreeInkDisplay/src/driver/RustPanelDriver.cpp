@@ -20,7 +20,10 @@ extern "C" uint32_t xp_display_platform_increment(uint32_t* value) {
   return __atomic_add_fetch(value, 1u, __ATOMIC_ACQ_REL);
 }
 
-#if FREEINK_DRIVER_UC8279C
+#if defined(BOARD_HAS_PSRAM) && (FREEINK_DRIVER_UC8179 || FREEINK_DRIVER_UC8279_X4)
+#include "UltraChipText.h"
+#endif
+#if FREEINK_DRIVER_UC8279C || (defined(BOARD_HAS_PSRAM) && (FREEINK_DRIVER_UC8179 || FREEINK_DRIVER_UC8279_X4))
 #include "UcVcom.h"
 #endif
 #include "Uc8179Driver.h"
@@ -852,28 +855,44 @@ bool RustPanelDriver::displayCommitted() const {
 bool RustPanelDriver::hasPendingMaintenance() const {
   return invoke(nullptr, XP_DISPLAY_OP_QUERY) & XP_DISPLAY_RESULT_MAINTENANCE;
 }
+#if FREEINK_DRIVER_UC8279C || (defined(BOARD_HAS_PSRAM) && (FREEINK_DRIVER_UC8179 || FREEINK_DRIVER_UC8279_X4))
+static bool usesVcomHistory(uint32_t controller) {
+  if (controller == XP_DISPLAY_UC8279C_A4) return true;
+  return (controller == XP_DISPLAY_UC8179 || controller == XP_DISPLAY_UC8279_X4) &&
+         (BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX4Pro || BoardConfig::isX4Classic());
+}
+#endif
 void RustPanelDriver::begin(EpdBus& bus) {
   auto r = request(XP_DISPLAY_OP_BEGIN);
 #if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
   if (BoardConfig::usesUltraChipX4BandPath()) r.flags |= XP_DISPLAY_FLAG_RESIDENT_SOURCE;
 #endif
+#if defined(BOARD_HAS_PSRAM) && (FREEINK_DRIVER_UC8179 || FREEINK_DRIVER_UC8279_X4)
+  if (controller_ != XP_DISPLAY_UC8279C_A4 && usesVcomHistory(controller_)) {
+    const auto* text = controller_ == XP_DISPLAY_UC8179 ? &ultrachip::composer<true>() : &ultrachip::composer<false>();
+    controllerExtra(1, &text, sizeof(text));
+  }
+#endif
   invoke(&bus, r);
   afterPanelBegin(bus);
 }
-#if FREEINK_DRIVER_UC8279C
+#if FREEINK_DRIVER_UC8279C || (defined(BOARD_HAS_PSRAM) && (FREEINK_DRIVER_UC8179 || FREEINK_DRIVER_UC8279_X4))
 void RustPanelDriver::afterPanelBegin(EpdBus& bus) {
-  if (controller_ != XP_DISPLAY_UC8279C_A4) return;
+  if (!usesVcomHistory(controller_)) return;
   auto voltage = request(XP_DISPLAY_OP_SET_VCOM);
-  voltage.arg = ucVcomFromHistory(0x32);
+  voltage.arg = ucVcomFromHistory(controller_ == XP_DISPLAY_UC8279C_A4 ? 0x32 : 0x14);
   invoke(&bus, voltage);
 }
 void RustPanelDriver::refreshVcom(EpdBus& bus) {
-  if (controller_ != XP_DISPLAY_UC8279C_A4 || !(invoke(&bus, XP_DISPLAY_OP_REFRESH_VCOM) & XP_DISPLAY_RESULT_COMMITTED))
-    return;
-  ucRecordVcomReading(bus, ucvcom::A4_WINDOW);
+  if (!usesVcomHistory(controller_)) return;
+  const bool a4 = controller_ == XP_DISPLAY_UC8279C_A4;
+  // X4 powers on at the current history voltage before the measurement.
+  if (!a4) afterPanelBegin(bus);
+  if (!(invoke(&bus, XP_DISPLAY_OP_REFRESH_VCOM) & XP_DISPLAY_RESULT_COMMITTED)) return;
+  ucRecordVcomReading(bus, a4 ? ucvcom::A4_WINDOW : ucvcom::X4_WINDOW);
   auto voltage = request(XP_DISPLAY_OP_SET_VCOM);
   voltage.mode = 1;
-  voltage.arg = ucVcomFromHistory(0x32);
+  voltage.arg = ucVcomFromHistory(a4 ? 0x32 : 0x14);
   invoke(&bus, voltage);
 }
 #else
@@ -1069,7 +1088,25 @@ void RustPanelDriver::setReaderRefresh(bool reading) {
 }
 
 #if FREEINK_DRIVER_UC8179 || FREEINK_DRIVER_UC8279_X4
-static void x4ImageGrayLevels(uint32_t, BoardConfig::Board, uint8_t, uint8_t[4]) {}
+static void x4ImageGrayLevels(uint32_t controller, BoardConfig::Board, uint8_t, uint8_t levels[4]) {
+  levels[1] = controller == XP_DISPLAY_UC8179 ? 60 : 43;
+  levels[2] = controller == XP_DISPLAY_UC8179 ? 179 : 125;
+}
+bool RustPanelDriver::grayRefreshInFlight() const {
+  return (controller_ == XP_DISPLAY_UC8179 || controller_ == XP_DISPLAY_UC8279_X4) &&
+         (invoke(nullptr, XP_DISPLAY_OP_QUERY) & XP_DISPLAY_RESULT_GRAY_IN_FLIGHT);
+}
+bool RustPanelDriver::supportsDeferredGrayscaleBase() const {
+  return controller_ == XP_DISPLAY_UC8179 && grayscaleCapabilities().base == GrayscaleBase::Separate;
+}
+bool RustPanelDriver::displayGrayscaleBaseStart(EpdBus& bus, const uint8_t* fb, RefreshMode fallback, bool turnOff) {
+  if (controller_ != XP_DISPLAY_UC8179) return PanelDriver::displayGrayscaleBaseStart(bus, fb, fallback, turnOff);
+  auto r = request(XP_DISPLAY_OP_GRAY_BASE_START);
+  r.data = fb;
+  r.mode = static_cast<uint32_t>(fallback);
+  if (turnOff) r.flags |= XP_DISPLAY_FLAG_TURN_OFF;
+  return invoke(&bus, r) & XP_DISPLAY_RESULT_ASYNC;
+}
 #endif
 static void a4ImageGrayLevels(uint8_t[4]) {}
 

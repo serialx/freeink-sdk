@@ -36,6 +36,6 @@ inline ActiveProfile ACTIVE;
 constexpr uint32_t MAX_FRAMEBUFFER_BYTES = 60000;
 inline void selectDevice(Board) {}
 inline bool isMetalioEInk4() { return ACTIVE.board == Board::MetalioEInk4; }
-inline bool isX4Classic() { return false; }
+inline bool isX4Classic() { return ACTIVE.board == Board::XteinkX4Classic; }
 inline bool isPicco() { return ACTIVE.board == Board::Picco; }
 }  // namespace BoardConfig

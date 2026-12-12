@@ -36,14 +36,15 @@ def prepare(root):
         f.write('\n#include "PanelDrivers.h"\n')
 
 
-def compile_test(root, source, macros, facade=False):
-    archive = os.environ.get('FREEINK_RUST_ARCHIVE')
+def compile_test(root, source, macros, facade=False, *, bands=False):
+    archive = os.environ.get('FREEINK_RUST_BAND_ARCHIVE' if bands else 'FREEINK_RUST_ARCHIVE')
     if not archive:
         target = READER / 'build/sdk-host-rust'
         env = os.environ.copy()
         env['CARGO_TARGET_DIR'] = str(target)
+        features = 'display-panel,ssd1677-resident' if bands else 'display-panel'
         subprocess.run(['cargo', 'build', '--manifest-path', str(READER / 'rust/Cargo.toml'),
-                        '-p', 'xp-ffi', '--release', '--features', 'display-panel', '--locked'], env=env, check=True)
+                        '-p', 'xp-ffi', '--release', '--features', features, '--locked'], env=env, check=True)
         archive = str(target / 'release/libxp_ffi.a')
     exe = root / 'test'
     command = [os.environ.get('CXX', 'c++'), '-std=c++20', '-Wall', '-Wextra', '-Wno-unused-parameter',
@@ -51,6 +52,8 @@ def compile_test(root, source, macros, facade=False):
                '-I'+str(root), '-I'+str(root / 'include'), '-I'+str(HERE),
                '-I'+str(READER / 'rust/crates/xp-ffi/include'), str(source),
                str(root / 'src/driver/RustPanelDriver.cpp'), str(root / 'src/driver/UcVcom.cpp'), str(root / 'src/driver/Ssd1677Probe.cpp')]
+    if bands:
+        command += ['-DFREEINK_TEST_BANDS=1', '-include', str(HERE / 'UltraChipBandSource.h')]
     if facade:
         command.append(str(root / 'src/FreeInkDisplay.cpp'))
     if sys.platform == "darwin":
