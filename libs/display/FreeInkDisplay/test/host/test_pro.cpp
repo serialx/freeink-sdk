@@ -353,6 +353,51 @@ class CombinedGrayDriver : public BwOnlyDriver {
   }
 };
 
+static void testGrayLifetime() {
+  struct RecordingDriver : CombinedGrayDriver {
+    bool armed = false;
+    bool pending = false;
+    bool cleaned = false;
+    unsigned finishes = 0;
+    void setRefreshIdleHook(void (*hook)(void*), void*) override { armed = hook != nullptr; }
+    void beginGrayscale(EpdBus&, const uint8_t*, GrayscaleMode, RefreshMode mode, bool) override {
+      assert(mode == RefreshMode::Half);
+    }
+    void displayGray(EpdBus&, const uint8_t*, bool, const unsigned char*, bool) override { pending = true; }
+    bool grayRefreshInFlight() const override { return pending; }
+    void cleanupGrayscaleBuffers(EpdBus&, const uint8_t*) override {
+      assert(pending);
+      cleaned = true;
+    }
+    void displayFinish(EpdBus&, const uint8_t*) override {
+      assert(pending);
+      pending = false;
+      ++finishes;
+    }
+    void deepSleep(EpdBus&) override { assert(!pending); }
+    void grayscaleRevert(EpdBus&, const uint8_t*) override { assert(!pending); }
+    void setCustomLut(EpdBus&, bool, const unsigned char*) override { assert(!pending); }
+  } driver;
+  FreeInkDisplay display(1, 2, 3, 4, 5, 6);
+  display._driver = &driver;
+  display._inverted = true;
+  display.setRefreshIdleHook([](void*) {}, nullptr);
+  assert(driver.armed);
+  display.displayGrayBuffer();
+  assert(!driver.armed && !driver.pending);
+  display._inverted = false;
+  assert(display.displayGrayscaleBase(GrayscaleMode::Overlay));
+  display.displayGrayBuffer();
+  display.cleanupGrayscaleBuffers(nullptr);
+  assert(driver.cleaned && display.isRefreshPending());
+  display.grayscaleRevert();
+  display.displayGrayBuffer();
+  display.setCustomLUT(false);
+  display.displayGrayBuffer();
+  display.deepSleep();
+  assert(driver.finishes == 3 && !display.isRefreshPending());
+}
+
 static void testCapabilities() {
   FreeInkDisplay display(1, 2, 3, 4, 5, 6);
   assert(!display.grayscaleCapabilities().supported());
@@ -806,6 +851,7 @@ int main(int argc, char** argv) {
   }
   testAbsolutePipeline();
   testCapabilities();
+  testGrayLifetime();
   testStream<TestUc8179>(true, 0);
   testStream<TestUc8279X4>(false, 120);
   testSsd();

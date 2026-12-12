@@ -3,6 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 import os
 import shutil
+import sys
 import subprocess
 
 HERE = Path(__file__).resolve().parent
@@ -52,6 +53,8 @@ def compile_test(root, source, macros, facade=False):
                str(root / 'src/driver/RustPanelDriver.cpp'), str(root / 'src/driver/Ssd1677Probe.cpp')]
     if facade:
         command.append(str(root / 'src/FreeInkDisplay.cpp'))
+    if sys.platform == "darwin":
+        command.append("-Wl,-dead_strip")
     command += [str(READER / 'test/cmake/xp_ffi_host.cpp'), archive, '-o', str(exe)]
     subprocess.run(command, check=True)
     return exe

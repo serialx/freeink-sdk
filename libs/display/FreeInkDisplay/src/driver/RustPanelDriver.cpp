@@ -206,6 +206,10 @@ const XpDisplayUltraChipConfig& ultraConfig(uint32_t controller) {
 struct BusContext {
   EpdBus* bus;
   EpdBus::Transaction transaction;
+#if FREEINK_DRIVER_UC8279C
+  void (**hook)(void*) = nullptr;
+  void** hookContext = nullptr;
+#endif
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
   X3BandTransfer* transfer = nullptr;
   bool grayBand = false;
@@ -430,7 +434,28 @@ XpDisplayBus busTable(BusContext& ctx) {
           [](void*, uint32_t ms) { delay(ms); },
           [](void*, uint32_t us) { delayMicroseconds(us); },
           [](void*) -> uint32_t { return millis(); },
+#if FREEINK_DRIVER_UC8279C
+          [](void* p, uint32_t kind, uint32_t discard) -> uint32_t {
+            auto& ctx = context(p);
+            if (kind != XP_DISPLAY_PROBE_A4_IDLE_HOOK || !*ctx.hook) return 0;
+            const auto hook = *ctx.hook;
+            void* arg = *ctx.hookContext;
+            *ctx.hook = nullptr;
+            *ctx.hookContext = nullptr;
+            if (discard || !ctx.bus) return 0;
+            const auto start = millis();
+            bool running = ctx.bus->isBusy();
+            while (!running && millis() - start < 100) {
+              delay(1);
+              running = ctx.bus->isBusy();
+            }
+            if (!running) return 0;
+            hook(arg);
+            return !ctx.bus->isBusy();
+          },
+#else
           [](void*, uint32_t, uint32_t) -> uint32_t { return 0; },
+#endif
           [](void*, uint32_t event, uint32_t a, uint32_t b, uint32_t c, uint32_t d, const uint8_t*, uint32_t) {
             if (event == XP_DISPLAY_DIAG_SSD_WINDOW_ALLOCATION) {
 #if __has_include(<esp_rom_sys.h>)
@@ -598,8 +623,15 @@ RustPanelDriver::RustPanelDriver(uint32_t controller, void* storage, uint32_t st
     config.flags |= XP_DISPLAY_SSD1677_MIRROR_Y;
 #endif
     switch (board.board) {
-      case BoardConfig::Board::Sticky:
+#if FREEINK_DEVICE_ONEPAGE
+      case BoardConfig::Board::OnePage:
+        config.variant = XP_DISPLAY_SSD1677_ONEPAGE;
+        break;
+#endif
       case BoardConfig::Board::WsEpaper397:
+        config.variant = XP_DISPLAY_SSD1677_WS397;
+        break;
+      case BoardConfig::Board::Sticky:
         config.variant = XP_DISPLAY_SSD1677_STICKY;
         break;
 #if FREEINK_DEVICE_METALIO_EINK4
@@ -725,6 +757,10 @@ uint32_t RustPanelDriver::invoke(EpdBus* bus, const XpDisplayRequest& r) const {
   void* state = storage_;
   if (!state) return 0;
   BusContext ctx{bus, {}};
+#if FREEINK_DRIVER_UC8279C
+  ctx.hook = &idleHook_;
+  ctx.hookContext = &idleContext_;
+#endif
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
   if (bus && supportsResidentSource() && bus->_textTransfer) {
     ctx.transfer = bus->_textTransfer;
@@ -737,6 +773,7 @@ uint32_t RustPanelDriver::invoke(EpdBus* bus, const XpDisplayRequest& r) const {
 #if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
   if (ctx.transfer && (r.operation == XP_DISPLAY_OP_DISPLAY || r.operation == XP_DISPLAY_OP_DISPLAY_START ||
                        r.operation == XP_DISPLAY_OP_DISPLAY_FINISH || r.operation == XP_DISPLAY_OP_GRAY_BASE ||
+                       r.operation == XP_DISPLAY_OP_GRAY_BASE_START ||
                        (r.operation == XP_DISPLAY_OP_GRAY_BEGIN && r.mode <= 1) ||
                        ((r.data || FREEINK_UC8253_RESIDENT_ONLY) &&
                         (r.operation == XP_DISPLAY_OP_GRAY_LSB || r.operation == XP_DISPLAY_OP_GRAY_MSB)) ||
@@ -761,6 +798,7 @@ uint32_t RustPanelDriver::invoke(EpdBus* bus, const XpDisplayRequest& r) const {
   if (source_ &&
       (r.operation == XP_DISPLAY_OP_DISPLAY || r.operation == XP_DISPLAY_OP_DISPLAY_START ||
        r.operation == XP_DISPLAY_OP_DISPLAY_FINISH || r.operation == XP_DISPLAY_OP_GRAY_BASE ||
+       r.operation == XP_DISPLAY_OP_GRAY_BASE_START ||
        (r.operation == XP_DISPLAY_OP_GRAY_BEGIN && r.mode == 0) || r.operation == XP_DISPLAY_OP_GRAY_CLEANUP)) {
     if (xp_display_execute_source(state, &table, &r, source_, &result) == XP_DISPLAY_OK) return result;
     if (r.operation == XP_DISPLAY_OP_GRAY_CLEANUP) {
@@ -782,6 +820,12 @@ uint32_t RustPanelDriver::invoke(EpdBus* bus, const XpDisplayRequest& r) const {
   }
 #endif
   xp_display_execute(state, &table, &r, &result);
+#if FREEINK_DRIVER_UC8279C
+  if (r.operation == XP_DISPLAY_OP_DISPLAY || r.operation == XP_DISPLAY_OP_GRAY_DISPLAY) {
+    idleHook_ = nullptr;
+    idleContext_ = nullptr;
+  }
+#endif
   return result;
 }
 GrayscaleCapabilities RustPanelDriver::grayscaleCapabilities(GrayscaleMode mode) const {
@@ -811,7 +855,9 @@ void RustPanelDriver::begin(EpdBus& bus) {
   if (BoardConfig::usesUltraChipX4BandPath()) r.flags |= XP_DISPLAY_FLAG_RESIDENT_SOURCE;
 #endif
   invoke(&bus, r);
+  afterPanelBegin(bus);
 }
+void RustPanelDriver::afterPanelBegin(EpdBus&) {}
 void RustPanelDriver::deepSleep(EpdBus& bus) { invoke(&bus, XP_DISPLAY_OP_SLEEP); }
 void RustPanelDriver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) {
   auto r = request(XP_DISPLAY_OP_DISPLAY);
@@ -984,22 +1030,69 @@ void RustPanelDriver::setCustomLut(EpdBus& bus, bool enabled, const unsigned cha
   r.lut_len = lut && controller_ == XP_DISPLAY_SSD1677 ? 110 : 0;
   invoke(&bus, r);
 }
-#if FREEINK_DRIVER_SSD2677
-PanelDriver& ssd2677Driver() {
-  alignas(XP_DISPLAY_STATE_ALIGN) static uint8_t state[XP_DISPLAY_SSD2677_STATE_BYTES];
-  static uint8_t scratch[1024];
-  static const XpDisplayRetainedConfig config{scratch, sizeof(scratch), 0};
-  static RustPanelDriver driver(XP_DISPLAY_SSD2677, state, sizeof(state),
-                                BoardConfig::ACTIVE.board == BoardConfig::Board::Sticky ? 1 : 0, &config,
-                                sizeof(config));
-  return driver;
+#include "SsdRustPanel.h"
+
+void RustPanelDriver::setReaderRefresh(bool reading) {
+  switch (controller_) {
+    case XP_DISPLAY_UC8179:
+    case XP_DISPLAY_UC8279_X4:
+    case XP_DISPLAY_UC8279C_A4:
+    case XP_DISPLAY_SSD1677:
+    case XP_DISPLAY_SSD2677: {
+      auto r = request(XP_DISPLAY_OP_READER_REFRESH);
+      r.arg = reading;
+      invoke(nullptr, r);
+      break;
+    }
+  }
 }
+
+#if FREEINK_DRIVER_UC8179 || FREEINK_DRIVER_UC8279_X4
+static void x4ImageGrayLevels(uint32_t, BoardConfig::Board, uint8_t, uint8_t[4]) {}
 #endif
-#if FREEINK_DRIVER_SSD1677
-PanelDriver& ssd1677Driver() {
-  alignas(void*) static uint8_t state[XP_DISPLAY_SSD1677_STATE_BYTES];
-  static RustPanelDriver instance(XP_DISPLAY_SSD1677, state, sizeof(state), 0, nullptr, 0);
-  return instance;
+static void a4ImageGrayLevels(uint8_t[4]) {}
+
+void RustPanelDriver::imageGrayLevels(uint8_t levels[4]) const {
+  PanelDriver::imageGrayLevels(levels);
+  switch (controller_) {
+#if FREEINK_DRIVER_UC8179 || FREEINK_DRIVER_UC8279_X4
+    case XP_DISPLAY_UC8179:
+    case XP_DISPLAY_UC8279_X4:
+      x4ImageGrayLevels(controller_, BoardConfig::ACTIVE.board, BoardConfig::ACTIVE.displayControllerVariant, levels);
+      break;
+#endif
+    case XP_DISPLAY_SSD1677:
+    case XP_DISPLAY_SSD2677:
+      ssdImageGrayLevels(controller_, BoardConfig::ACTIVE.board, levels);
+      break;
+    case XP_DISPLAY_UC8279C_A4:
+      a4ImageGrayLevels(levels);
+      break;
+  }
+}
+
+#if FREEINK_DRIVER_UC8279C
+void RustPanelDriver::setOverlayFullTone(bool enabled) {
+  auto r = request(XP_DISPLAY_OP_OVERLAY_FULL_TONE);
+  r.arg = enabled;
+  invoke(nullptr, r);
+}
+void RustPanelDriver::setRefreshIdleHook(void (*hook)(void*), void* ctx) {
+  idleHook_ = hook;
+  idleContext_ = hook ? ctx : nullptr;
+}
+bool RustPanelDriver::canUpdateGrayscaleWindow() const {
+  return invoke(nullptr, XP_DISPLAY_OP_CAN_GRAY_WINDOW) & XP_DISPLAY_RESULT_COMMITTED;
+}
+bool RustPanelDriver::displayGrayscaleWindow(EpdBus& bus, const uint8_t* fb, uint16_t x, uint16_t y, uint16_t w,
+                                             uint16_t h) {
+  auto r = request(XP_DISPLAY_OP_GRAY_WINDOW);
+  r.data = fb;
+  r.x = x;
+  r.y = y;
+  r.width = w;
+  r.height = h;
+  return invoke(&bus, r) & XP_DISPLAY_RESULT_COMMITTED;
 }
 #endif
 #if FREEINK_DRIVER_UC8253_X3

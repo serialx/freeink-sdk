@@ -50,6 +50,14 @@ class RustPanelDriver : public PanelDriver {
   void grayscaleRevert(EpdBus& bus, const uint8_t* fb) override;
   void requestResync(uint8_t passes) override;
   void skipInitialResync() override;
+  void setReaderRefresh(bool reading) override;
+  void imageGrayLevels(uint8_t levels[4]) const override;
+#if FREEINK_DRIVER_UC8279C
+  void setOverlayFullTone(bool enabled) override;
+  void setRefreshIdleHook(void (*hook)(void*), void* ctx) override;
+  bool canUpdateGrayscaleWindow() const override;
+  bool displayGrayscaleWindow(EpdBus& bus, const uint8_t* fb, uint16_t x, uint16_t y, uint16_t w, uint16_t h) override;
+#endif
   void setBackgroundHint(bool dark) override;
   void beginDisplayWork() override;
   void abortPostRefresh() override;
@@ -66,15 +74,20 @@ class RustPanelDriver : public PanelDriver {
 
  protected:
   void controllerExtra(uint32_t operation, const void* payload, uint32_t size);
+  XpDisplayRequest request(uint32_t operation) const;
+  uint32_t invoke(EpdBus* bus, const XpDisplayRequest& request) const;
+  uint32_t invoke(EpdBus* bus, uint32_t operation) const;
 
  private:
 #if defined(XP_STRIP_RENDER) && XP_STRIP_RENDER
   XpDisplaySource* source_ = nullptr;
 #endif
+  void afterPanelBegin(EpdBus& bus);
   bool supportsResidentSource() const;
-  XpDisplayRequest request(uint32_t operation) const;
-  uint32_t invoke(EpdBus* bus, const XpDisplayRequest& request) const;
-  uint32_t invoke(EpdBus* bus, uint32_t operation) const;
+#if FREEINK_DRIVER_UC8279C
+  mutable void (*idleHook_)(void*) = nullptr;
+  mutable void* idleContext_ = nullptr;
+#endif
   void* storage_ = nullptr;
   uint16_t width_ = 0;
   uint16_t height_ = 0;
