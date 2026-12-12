@@ -386,7 +386,9 @@ static void testGrayLifetime() {
   display.displayGrayBuffer();
   assert(!driver.armed && !driver.pending);
   display._inverted = false;
-  assert(display.displayGrayscaleBase(GrayscaleMode::Overlay));
+  display._inversionDirty = true;
+  assert(display.displayGrayscaleBase(GrayscaleMode::Overlay, FreeInkDisplay::FAST_REFRESH));
+  assert(!display._inversionDirty);
   display.displayGrayBuffer();
   display.cleanupGrayscaleBuffers(nullptr);
   assert(driver.cleaned && display.isRefreshPending());

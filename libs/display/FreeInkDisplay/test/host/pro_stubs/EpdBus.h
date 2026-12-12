@@ -23,6 +23,7 @@ class EpdBus {
     std::vector<uint8_t> bytes;
     unsigned transactions = 0;
     unsigned long elapsedMs = fakeDelayMs;
+    bool combined = false;
   };
   class Transaction {
    public:
@@ -129,14 +130,19 @@ class EpdBus {
     auto txn = beginTxn();
     writes.back().bytes.assign(size_t(h) * wb, v);
   }
-  void cmdData2(uint8_t c, uint8_t a, uint8_t b) {
+  void sendPlaneFlipped(uint8_t c, const uint8_t* p, uint16_t h, uint16_t wb) {
     cmd(c);
-    data(a);
-    data(b);
+    auto txn = beginTxn();
+    while (h) txn.writeBytes(p + --h * wb, wb);
+  }
+  void cmdData2(uint8_t c, uint8_t a, uint8_t b) {
+    const uint8_t bytes[] = {a, b};
+    cmdData(c, bytes, 2);
   }
   void cmdData(uint8_t c, const uint8_t* p, uint16_t n) {
     cmd(c);
     data(p, n);
+    writes.back().combined = true;
   }
   void reset(uint16_t = 0) {}
   void waitBusy(BusyPolarity polarity, const char* tag) {
@@ -151,6 +157,9 @@ class EpdBus {
   }
   void waitRefreshComplete(const char* = nullptr) {
     assert(!transaction);
+#ifdef FREEINK_TEST_X3_ORACLE
+    fakeBusyHighSamples = 1;
+#endif
     refreshWaitWriteCounts.push_back(writes.size());
     refreshWaitElapsedMs.push_back(fakeDelayMs);
     ++waits;
