@@ -1,5 +1,7 @@
 #pragma once
-#if defined(XP_STRIP_RENDER) && XP_STRIP_RENDER
+#include <Arduino.h>
+#include <PanelDrivers.h>
+#if (defined(XP_STRIP_RENDER) && XP_STRIP_RENDER) || (FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3)
 #include <xp_display.h>
 #endif
 
@@ -33,6 +35,27 @@ class FreeInkDisplay {
   // Freeze the scene across replays. Fallible painters must retain a complete
   // framebuffer fallback; callbacks may use SD only after the display releases CS.
   bool setFrameSource(XpDisplaySource* source);
+#endif
+
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  struct DeferredBaseline {
+    void (*release)(DeferredBaseline*);
+    X3BandTransfer* transfer = nullptr;
+  };
+  // Takes ownership only for an active no-shadow UC8253 refresh.
+  bool deferResidentBaseline(DeferredBaseline* source);
+  bool hasResidentBaseline() const;
+  DeferredBaseline* pendingResidentBaseline() const {
+#ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
+    return _refreshPending && _baselineFromSource ? _pendingBaseline : nullptr;
+#else
+    return nullptr;
+#endif
+  }
+  bool setResidentTextSource(XpDisplaySource* source, bool replacePendingBaseline = false);
+  // Park a prepared source before its first plane, or restore it with no required allocation.
+  void swapIdleResidentSource(X3BandTransfer*& standby);
+  void abandonResidentText();
 #endif
 
   // Legacy pin arguments are retained for source compatibility. begin() uses
@@ -325,8 +348,13 @@ class FreeInkDisplay {
   }
 
   // Access to frame buffer
+#if FREEINK_BAND_ONLY
+  static constexpr uint8_t* getFrameBuffer() { return nullptr; }
+  static constexpr bool framebufferReady() { return false; }
+#else
   uint8_t* getFrameBuffer() const { return frameBuffer; }
   bool framebufferReady() const { return frameBuffer != nullptr; }
+#endif
 
   // Copy the just-displayed frame (frameBufferActive) back into the write buffer.
   // displayBuffer() ends with swapBuffers(), so the write buffer would otherwise
@@ -448,14 +476,28 @@ class FreeInkDisplay {
   void cancelGrayscalePass();
   bool acceptGrayscaleRows(unsigned plane, const uint8_t* data, uint16_t y, uint16_t rows);
   bool _refreshPending = false;
+#if !FREEINK_BAND_ONLY
   uint8_t* _asyncShadow = nullptr;
+#endif
   bool _shadowValid = false;
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
   // Frame submitted to the pending update: the shadow for redraw-safe async,
   // or the live frame for entry points requiring it to remain untouched.
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  void finishResidentBaseline(bool cleanup, XpDisplaySource* replacement = nullptr);
+  bool _baselineFromSource = false;
+  union {
+    const uint8_t* _pendingSingleBufferFrame = nullptr;
+    DeferredBaseline* _pendingBaseline;
+  };
+#else
   const uint8_t* _pendingSingleBufferFrame = nullptr;
 #endif
+#endif
+#if !FREEINK_BAND_ONLY
   bool _buildLent = false;  // framebuffer storage lent to a build (see lendBuildStorage)
+
+#endif
 
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
   // Secondary buffer lent to the host (see borrowSecondaryBuffer): the block
@@ -480,6 +522,7 @@ class FreeInkDisplay {
   const uint8_t* consumePrevFrameFor(RefreshMode effectiveMode);
 #endif
 
+  bool usesResidentStorage() const;
   enum class PanelSel : uint8_t { X4, X3, M5 };
   PanelSel _panelSel = PanelSel::X4;
 
@@ -498,13 +541,14 @@ class FreeInkDisplay {
   uint16_t displayWidthBytes = DISPLAY_WIDTH_BYTES;
   uint32_t bufferSize = BUFFER_SIZE;
 
-  // Frame buffer (facade-owned), heap-allocated in begin() on every build:
-  // PSRAM-first on devices with it (see FREEINK_FB_PSRAM in BoardConfig.h),
-  // internal DRAM otherwise. Heap-backed even without PSRAM so hosts with a
-  // single tight heap (ESP32-C3) can lend the buffer out via
-  // releaseBuffers()/reallocBuffers() during memory-hungry phases.
+  // Buffered controllers own this allocation. On the resident-only X3 UC8253,
+  // the active transfer supplies each band directly.
+#if FREEINK_BAND_ONLY
+  static constexpr uint8_t* frameBuffer = nullptr;
+#else
   uint8_t* frameBuffer0 = nullptr;
   uint8_t* frameBuffer = nullptr;
+#endif
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
   uint8_t* frameBuffer1 = nullptr;
   uint8_t* frameBufferActive = nullptr;

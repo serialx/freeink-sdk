@@ -1,4 +1,5 @@
 #pragma once
+#include <PanelDrivers.h>
 #include <xp_display.h>
 
 #include "PanelDriver.h"
@@ -7,6 +8,13 @@ class RustPanelDriver : public PanelDriver {
  public:
 #if defined(XP_STRIP_RENDER) && XP_STRIP_RENDER
   bool setFrameSource(XpDisplaySource* source) override;
+#endif
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  static void swapIdleResidentSource(EpdBus& bus, X3BandTransfer*& standby);
+  void abandonResidentText(EpdBus& bus);
+  bool setResidentTextSource(EpdBus& bus, XpDisplaySource* source);
+  X3BandTransfer* prepareResidentTextSource(EpdBus& bus, XpDisplaySource& source);
+  bool clearResidentTextSource(EpdBus& bus);
 #endif
   RustPanelDriver(uint32_t controller, void* storage, uint32_t storageSize, uint32_t variant, const void* config,
                   uint32_t configSize);
@@ -63,6 +71,7 @@ class RustPanelDriver : public PanelDriver {
 #if defined(XP_STRIP_RENDER) && XP_STRIP_RENDER
   XpDisplaySource* source_ = nullptr;
 #endif
+  bool supportsResidentSource() const;
   XpDisplayRequest request(uint32_t operation) const;
   uint32_t invoke(EpdBus* bus, const XpDisplayRequest& request) const;
   uint32_t invoke(EpdBus* bus, uint32_t operation) const;

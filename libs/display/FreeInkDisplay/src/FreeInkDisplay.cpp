@@ -17,6 +17,7 @@
 #include "esp_heap_caps.h"
 #endif
 
+#include "bus/X3BandTransfer.h"
 #include "driver/PanelDriver.h"
 
 // Which panel drivers link is derived from the device set (-DFREEINK_DEVICE_*)
@@ -123,14 +124,7 @@ void invertBytes(uint8_t* buffer, const uint32_t size) {
 }
 }  // namespace
 
-FreeInkDisplay::FreeInkDisplay(int8_t, int8_t, int8_t, int8_t, int8_t, int8_t)
-    : frameBuffer(nullptr)
-#ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
-      ,
-      frameBufferActive(nullptr)
-#endif
-{
-}
+FreeInkDisplay::FreeInkDisplay(int8_t, int8_t, int8_t, int8_t, int8_t, int8_t) {}
 
 void FreeInkDisplay::setDisplayX3() {
   _panelSel = PanelSel::X3;
@@ -252,6 +246,23 @@ void FreeInkDisplay::selectDriver() {
 
 const char* FreeInkDisplay::getControllerName() const { return _driver ? _driver->controllerName() : nullptr; }
 
+#if !FREEINK_BAND_ONLY
+bool FreeInkDisplay::usesResidentStorage() const {
+#if FREEINK_DRIVER_UC8253_X3 && FREEINK_UC8253_RESIDENT_ONLY
+  if (_driver == &uc8253X3Driver()) return true;
+#endif
+#if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
+  if (_driver == &ssd1677Driver()) return BoardConfig::usesSsd1677BandPath();
+  if (_driver == &uc8179Driver() || _driver == &uc8279X4Driver()) return BoardConfig::usesUltraChipX4BandPath();
+#endif
+#if FREEINK_DRIVER_UC8279 && CONFIG_IDF_TARGET_ESP32C3
+  if (_driver == &uc8279Driver()) return BoardConfig::usesUc8279dBandPath();
+#endif
+  return false;
+}
+
+#endif
+
 void FreeInkDisplay::begin() {
   cancelGrayscalePass();
   DisplayPmLock pmLock;
@@ -276,11 +287,11 @@ void FreeInkDisplay::begin() {
   displayWidthBytes = geom.widthBytes;
   bufferSize = geom.bufferSize;
 
-  // Heap-backed framebuffer(s) on every build — allocate once. MAX_BUFFER_SIZE
-  // covers the largest panel in this build (one panel for a single-device
-  // M5Paper bin). PSRAM-first where available, internal RAM otherwise; heap
-  // rather than static storage so tight-DRAM hosts can lend the buffer out
-  // via releaseBuffers()/reallocBuffers().
+#if !FREEINK_BAND_ONLY
+  if (usesResidentStorage()) {
+    _driver->begin(_bus);
+    return;
+  }
   if (!frameBuffer0) frameBuffer0 = allocFrameBufferStorage();
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
   if (!frameBuffer1) frameBuffer1 = allocFrameBufferStorage();
@@ -293,6 +304,7 @@ void FreeInkDisplay::begin() {
   if (frameBuffer1) memset(frameBuffer1, 0xFF, bufferSize);
 #endif
 
+#endif
   _driver->begin(_bus);
 }
 
@@ -438,6 +450,7 @@ void FreeInkDisplay::syncWriteBufferFromActive() const {
 #endif
 }
 
+#if !FREEINK_BAND_ONLY
 uint8_t* FreeInkDisplay::allocFrameBufferStorage() const {
   // MEMFIX-PORT: runtime-sized framebuffer (~4-5 KB on X4); portable SDK change
   // Sized to the RUNTIME panel, not MAX_BUFFER_SIZE: the dual-panel C3 binary
@@ -460,6 +473,7 @@ void FreeInkDisplay::releaseBuffers() {
   if (_secondaryLent) return;
 #endif
   syncPendingAsync();  // a refresh in flight was fed from these buffers
+  if (usesResidentStorage()) return;
   free(frameBuffer0);
   frameBuffer0 = nullptr;
   frameBuffer = nullptr;
@@ -476,6 +490,7 @@ void FreeInkDisplay::releaseBuffers() {
 }
 
 bool FreeInkDisplay::reallocBuffers() {
+  if (usesResidentStorage()) return false;
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
   // While lent, frameBuffer0/1 still hold the block, so the slot checks below
   // would reattach it as frameBufferActive and memset the borrower's scratch.
@@ -495,7 +510,7 @@ bool FreeInkDisplay::reallocBuffers() {
 }
 
 uint8_t* FreeInkDisplay::lendBuildStorage(uint32_t* sizeOut) {
-  if (_buildLent || frameBuffer0 == nullptr) {
+  if (_buildLent || !frameBuffer) {
     if (sizeOut != nullptr) *sizeOut = 0;
     return nullptr;
   }
@@ -514,6 +529,8 @@ void FreeInkDisplay::returnBuildStorage() {
   if (frameBuffer0 != nullptr) memset(frameBuffer0, 0xFF, bufferSize);  // build clobbered it
   _shadowValid = false;
 }
+
+#endif
 
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
 // Secondary-buffer release/realloc is available on every dual-buffer build, not
@@ -615,6 +632,23 @@ bool FreeInkDisplay::returnSecondaryBuffer() {
 // Panel operations (delegated to the active driver)
 // ============================================================================
 
+#if defined(EINK_DISPLAY_SINGLE_BUFFER_MODE) && FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+void FreeInkDisplay::finishResidentBaseline(bool cleanup, XpDisplaySource* replacement) {
+  auto* owner = _pendingBaseline;
+  auto* transfer = owner->transfer;
+  if (replacement) transfer->source = replacement;
+  swapIdleResidentSource(owner->transfer);
+  auto* panel = static_cast<RustPanelDriver*>(_driver);
+  panel->displayFinish(_bus, frameBuffer);
+  if (cleanup) panel->cleanupGrayscaleBuffers(_bus, frameBuffer);
+  panel->clearResidentTextSource(_bus);
+  owner->release(owner);
+  _baselineFromSource = false;
+  _pendingSingleBufferFrame = nullptr;
+  _refreshPending = false;
+}
+#endif
+
 void FreeInkDisplay::syncPendingAsync() {
   // Single pending state: any deferred refresh — X4 async fire or X3 split —
   // completes through the driver's displayFinish(), which waits out the
@@ -624,6 +658,12 @@ void FreeInkDisplay::syncPendingAsync() {
   if (!_refreshPending) return;
   DisplayPmLock pmLock;
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  if (_baselineFromSource) {
+    finishResidentBaseline(false);
+    return;
+  }
+#endif
   _driver->displayFinish(_bus, _pendingSingleBufferFrame);
   _pendingSingleBufferFrame = nullptr;
 #else
@@ -676,9 +716,19 @@ void FreeInkDisplay::displayBuffer(RefreshMode mode, bool turnOffScreen) {
     mode = HALF_REFRESH;
   }
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
-  if (_inverted) invertBytes(frameBuffer, bufferSize);
+#if !FREEINK_BAND_ONLY
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  // An installed UC8253 source supplies the complete plane in wire polarity.
+  const bool wirePolarity = _bus.hasResidentSource();
+#else
+  constexpr bool wirePolarity = false;
+#endif
+  if (_inverted && !wirePolarity) invertBytes(frameBuffer, bufferSize);
+#endif
   _driver->display(_bus, frameBuffer, nullptr, toInternal(mode), turnOffScreen);
-  if (_inverted) invertBytes(frameBuffer, bufferSize);
+#if !FREEINK_BAND_ONLY
+  if (_inverted && !wirePolarity) invertBytes(frameBuffer, bufferSize);
+#endif
   // The blocking path resynced the controller's baseline from the live
   // framebuffer; the async shadow no longer matches what is displayed.
   _shadowValid = false;
@@ -724,6 +774,15 @@ void FreeInkDisplay::displayAsyncImpl(RefreshMode mode, bool turnOffScreen, bool
   DisplayPmLock pmLock;
   syncPendingAsync();
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
+#if FREEINK_BAND_ONLY
+  (void)noShadow;
+  _refreshPending = _driver->displayStart(_bus, nullptr, nullptr, toInternal(mode), turnOffScreen);
+  _pendingSingleBufferFrame = nullptr;
+#else
+#if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
+  // The installed source stays valid through finish, including a deferred toolbar baseline.
+  noShadow |= BoardConfig::usesUltraChipX4BandPath();
+#endif
   if (noShadow) {
     // Shadow-free contract: the caller keeps the framebuffer untouched until
     // the refresh completes and rebuilds the differential baseline itself
@@ -758,6 +817,7 @@ void FreeInkDisplay::displayAsyncImpl(RefreshMode mode, bool turnOffScreen, bool
   memcpy(_asyncShadow, frameBuffer, bufferSize);
   _pendingSingleBufferFrame = _asyncShadow;
   _shadowValid = true;
+#endif
 #else
   (void)noShadow;  // dual-buffer: the secondary buffer is the baseline; no shadow exists
   const RefreshMode effMode = resolveReleasedMode(mode);
@@ -942,7 +1002,11 @@ void FreeInkDisplay::cancelGrayscalePass() {
 bool FreeInkDisplay::acceptGrayscaleRows(unsigned plane, const uint8_t* data, uint16_t y, uint16_t rows) {
   if (_grayscaleMode == GrayscaleMode::Overlay) return true;
   const auto h = getDisplayHeight();
-  if (_grayPassFailed || !data || !rows || (plane == 1 && _grayRows[0] == 0) || y != _grayRows[plane] || y >= h ||
+  bool available = data != nullptr;
+#if FREEINK_UC8253_RESIDENT_ONLY && FREEINK_DRIVER_UC8253_X3
+  available |= _bus.hasResidentSource() && y == 0 && rows == h;
+#endif
+  if (_grayPassFailed || !available || !rows || (plane == 1 && _grayRows[0] == 0) || y != _grayRows[plane] || y >= h ||
       rows > h - y) {
     _grayPassFailed = true;
     return false;
@@ -1037,6 +1101,13 @@ bool FreeInkDisplay::combinesGrayscaleBase() const { return grayscaleCapabilitie
 void FreeInkDisplay::cleanupGrayscaleBuffers(const uint8_t* bwBuffer) {
   cancelGrayscalePass();
   DisplayPmLock pmLock;
+#if defined(EINK_DISPLAY_SINGLE_BUFFER_MODE) && FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+  // Toolbar dismissal sends the same pixels again on both cleanup planes.
+  if (_refreshPending && _baselineFromSource && !_inverted && bwBuffer == frameBuffer) {
+    finishResidentBaseline(true);
+    return;
+  }
+#endif
   syncPendingAsync();
   if (!_inverted) {
     _driver->cleanupGrayscaleBuffers(_bus, bwBuffer);
@@ -1142,7 +1213,7 @@ void FreeInkDisplay::deepSleep() {
 // ============================================================================
 
 void FreeInkDisplay::saveFrameBufferAsPBM(const char* filename) {
-#ifndef ARDUINO
+#if !defined(ARDUINO) && !FREEINK_BAND_ONLY
   const uint8_t* buffer = getFrameBuffer();
   std::ofstream file(filename, std::ios::binary);
   if (!file) return;
@@ -1180,5 +1251,59 @@ void FreeInkDisplay::saveFrameBufferAsPBM(const char* filename) {
 bool freeink::FreeInkDisplay::setFrameSource(XpDisplaySource* source) {
   syncPendingAsync();
   return _driver && _driver->setFrameSource(source);
+}
+#endif
+
+#if FREEINK_DRIVER_UC8253_X3 && CONFIG_IDF_TARGET_ESP32C3
+bool freeink::FreeInkDisplay::hasResidentBaseline() const {
+#ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
+  if (_refreshPending && _baselineFromSource) return true;
+#endif
+  return _bus.hasResidentSource();
+}
+
+bool freeink::FreeInkDisplay::deferResidentBaseline(DeferredBaseline* source) {
+#ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
+  if ((_panelSel != PanelSel::X3 && !BoardConfig::usesDetectedBandPath()) || !_driver || !_refreshPending ||
+      _baselineFromSource || _pendingSingleBufferFrame != frameBuffer)
+    return false;
+  if (!source || !_bus.hasResidentSource()) return false;
+  swapIdleResidentSource(source->transfer);
+  _pendingBaseline = source;
+  _baselineFromSource = true;
+  return true;
+#else
+  (void)source;
+  return false;
+#endif
+}
+bool freeink::FreeInkDisplay::setResidentTextSource(XpDisplaySource* source, bool replacePendingBaseline) {
+  if ((_panelSel != PanelSel::X3 && !BoardConfig::usesDetectedBandPath()) || !_driver) return false;
+  auto* panel = static_cast<RustPanelDriver*>(_driver);
+  if (!source) {
+    syncPendingAsync();
+    return panel->clearResidentTextSource(_bus);
+  }
+  // A pending toolbar writes DTM1 at sync. Reserve the next transfer before that first byte.
+  auto* transfer = panel->prepareResidentTextSource(_bus, *source);
+  if (!transfer) return false;
+#ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
+  if (replacePendingBaseline && _baselineFromSource) {
+    DisplayPmLock pmLock;
+    finishResidentBaseline(false, source);
+  } else
+#endif
+  {
+    syncPendingAsync();
+  }
+  swapIdleResidentSource(transfer);
+  return true;
+}
+void freeink::FreeInkDisplay::swapIdleResidentSource(X3BandTransfer*& standby) {
+  RustPanelDriver::swapIdleResidentSource(_bus, standby);
+}
+void freeink::FreeInkDisplay::abandonResidentText() {
+  if ((_panelSel == PanelSel::X3 || BoardConfig::usesDetectedBandPath()) && _driver)
+    static_cast<RustPanelDriver*>(_driver)->abandonResidentText(_bus);
 }
 #endif
