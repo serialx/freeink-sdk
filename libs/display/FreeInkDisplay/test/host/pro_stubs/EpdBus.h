@@ -130,9 +130,14 @@ class EpdBus {
     auto txn = beginTxn();
     writes.back().bytes.assign(size_t(h) * wb, v);
   }
+  void sendPlaneFlipped(uint8_t c, const uint8_t* p, uint16_t h, uint16_t wb) {
+    cmd(c);
+    auto txn = beginTxn();
+    while (h) txn.writeBytes(p + --h * wb, wb);
+  }
   void cmdData2(uint8_t c, uint8_t a, uint8_t b) {
-    const uint8_t pair[] = {a, b};
-    cmdData(c, pair, 2);
+    const uint8_t bytes[] = {a, b};
+    cmdData(c, bytes, 2);
   }
   void cmdData(uint8_t c, const uint8_t* p, uint16_t n) {
     cmd(c);
@@ -164,6 +169,9 @@ class EpdBus {
     textReady = !stuck;
 #endif
     assert(!transaction);
+#ifdef FREEINK_TEST_X3_ORACLE
+    fakeBusyHighSamples = 1;
+#endif
     refreshWaitWriteCounts.push_back(writes.size());
     refreshWaitElapsedMs.push_back(fakeDelayMs);
     ++waits;

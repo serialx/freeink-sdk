@@ -15,19 +15,13 @@ static void testGrayBase(TestUc8253& d, freeink::EpdBus& bus, const std::vector<
     d.displayGray(bus, fb.data(), false, nullptr, factory);
     if (cleanup) d.cleanupGrayscaleBuffers(bus, fb.data());
   };
-  const auto checkBase = [&](RefreshMode fallback, bool scrub) {
+  const auto checkBase = [&](RefreshMode fallback) {
     bus.clear();
     const auto start = fakeDelayMs;
-    const auto polls = fakeOneMsDelays;
-    fakeBusyHighSamples = scrub ? 2 : 0;
     d.beginGrayscale(bus, fb.data(), GrayscaleMode::Absolute, fallback, true);
     std::vector<uint8_t> commands;
     for (const auto& write : bus.writes) commands.push_back(write.command);
-    // Upstream 5e94fe74: Half plus a settle on gray glass, or one differential settle.
-    const std::vector<uint8_t> expected =
-        scrub ? std::vector<uint8_t>{0x50, 0x20, 0x21, 0x22, 0x23, 0x24, 0x13, 0x12, 0x10, 0x11,
-                                     0x50, 0x20, 0x21, 0x22, 0x23, 0x24, 0x12, 0x02}
-              : std::vector<uint8_t>{0x13, 0x50, 0x20, 0x21, 0x22, 0x23, 0x24, 0x12, 0x02, 0x10, 0x11};
+    const std::vector<uint8_t> expected = {0x13, 0x50, 0x20, 0x21, 0x22, 0x23, 0x24, 0x12, 0x02, 0x10, 0x11};
     assert(commands == expected);
     const auto& cfg = freeink::uc8253X3DefaultConfig();
     const auto checkBank = [&](size_t start, const freeink::Uc8253LutBank& bank) {
@@ -36,21 +30,10 @@ static void testGrayBase(TestUc8253& d, freeink::EpdBus& bus, const std::vector<
       for (size_t i = 0; i < 5; ++i)
         assert(bus.writes[start + i + 1].bytes == std::vector<uint8_t>(rows[i], rows[i] + 42));
     };
-    if (scrub) checkBank(0, cfg.half);
-    checkBank(scrub ? 10 : 1, cfg.preBwMid);
-    if (scrub) {
-      assert(bus.refreshWaitWriteCounts == std::vector<size_t>{8});
-      assert(bus.refreshWaitElapsedMs == std::vector<unsigned long>{start + 2});
-      assert(bus.busyWaitWriteCounts == std::vector<size_t>({17, 18}));
-      assert(bus.writes[7].elapsedMs == start);
-      assert(bus.writes[8].elapsedMs == start + 202);
-      assert(bus.busyWaitElapsedMs == std::vector<unsigned long>({start + 202, start + 202}));
-      assert(fakeOneMsDelays == polls + 2 && fakeBusyHighSamples == 0);
-    } else {
-      assert(bus.refreshWaitWriteCounts.empty());
-      assert(bus.busyWaitWriteCounts == std::vector<size_t>({8, 9}));
-      assert(fakeDelayMs == start);
-    }
+    checkBank(1, cfg.preBwMid);
+    assert(bus.refreshWaitWriteCounts.empty());
+    assert(bus.busyWaitWriteCounts == std::vector<size_t>({8, 9}));
+    assert(fakeDelayMs == start);
     assert(bus.oldPlane == fb && bus.newPlane == fb);
   };
 
@@ -58,13 +41,13 @@ static void testGrayBase(TestUc8253& d, freeink::EpdBus& bus, const std::vector<
   paintGray(false);
   // Power stays on here, so this Fast refresh leaves gray on the glass.
   d.display(bus, fb.data(), nullptr, RefreshMode::Fast, false);
-  checkBase(RefreshMode::Half, true);
+  checkBase(RefreshMode::Half);
   paintGray(true);
   d.display(bus, fb.data(), nullptr, RefreshMode::Half, false);
-  checkBase(RefreshMode::Half, false);
+  checkBase(RefreshMode::Half);
   for (int page = 0; page < 3; ++page) {
     paintGray(false);
-    checkBase(RefreshMode::Fast, false);
+    checkBase(RefreshMode::Fast);
   }
 
   const auto halfBaseCount = [&](const char* scenario, unsigned count) {
@@ -95,7 +78,7 @@ static void testGrayBase(TestUc8253& d, freeink::EpdBus& bus, const std::vector<
 
   paintGray(false);
   missingLsb();
-  halfBaseCount("after missing LSB on gray glass", 2);
+  halfBaseCount("after missing LSB on gray glass", 1);
 
   paintGray(false);
   d.beginGrayscale(bus, fb.data(), GrayscaleMode::Absolute, RefreshMode::Fast, false);
@@ -121,7 +104,7 @@ static void testGrayBase(TestUc8253& d, freeink::EpdBus& bus, const std::vector<
   assert(bus.refreshes == beforeDirect + 3);  // Destination Half, Full and Fast.
   halfBaseCount("after Direct recovery", 1);
 
-  // Bypass the normal forced boot sync so it cannot mask a stale glass bit.
+  // Bypass the normal forced boot sync.
   paintGray(false);
   d.begin(bus);
   d.skipInitialResync();
@@ -163,5 +146,5 @@ int main() {
     assert(bus.newPlane == fb && bus.oldPlane == fb);
   }
   testGrayBase(d, bus, fb);
-  std::cout << "PASS: UC8253 power, gray-on-glass scrub and Fast exception\n";
+  std::cout << "PASS: UC8253 power, differential Half and Fast\n";
 }
