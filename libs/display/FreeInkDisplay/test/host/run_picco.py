@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 LIB = HERE.parents[1]
 
 
-def build(board, device_macro, test_cpp, directory):
+def prepare_panel(directory):
     """Build test_cpp against the SSD1677/SSD2677 drivers as a `board` build."""
     root = Path(directory)
     prepare(root)
@@ -69,20 +69,26 @@ struct FakeSerial { explicit operator bool() const { return false; } template <c
 inline FakeSerial Serial;
 """
     (root / "Arduino.h").write_text('#include "BoardConfig.h"\n' + arduino)
+
+
+def build(board, device_macro, test_cpp, directory):
+    prepare_panel(directory)
+    root = Path(directory)
     exe = compile_test(root, HERE / test_cpp, [device_macro+"=1", "FREEINK_TEST_BOARD="+board], facade=True)
     return exe
 
 
-with tempfile.TemporaryDirectory(prefix="freeink-picco-test-") as directory:
-    root = Path(directory)
-    trace = root / 'ssd2677.trace'
-    env = dict(os.environ, FREEINK_RECORD_TRACE=str(trace))
-    exe = build("Picco", "FREEINK_DEVICE_PICCO", "test_picco.cpp", root / 'picco')
-    for panel in ("yrd", "depg", "opm", "unknown"):
-        subprocess.run([str(exe), panel], check=True)
-    subprocess.run([str(exe), 'se0400'], check=True, env=env)
-    exe = build("Sticky", "FREEINK_DEVICE_STICKY", "test_sticky_ssd2677.cpp", root / 'sticky')
-    subprocess.run([str(exe)], check=True, env=env)
-    subprocess.run([str(exe), "no-old-plane"], check=True, env=env)
-    # SE0400, Sticky and Sticky no-old-plane on SDK 5e94fe7480f019c89fbf691aef87523eb1b46704.
-    check_trace(trace, 1541504, 'f89c04b9ac319cdf406b388272caeff32f72875804a5ee58ec00b67e0b3613a1')
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(prefix="freeink-picco-test-") as directory:
+        root = Path(directory)
+        trace = root / 'ssd2677.trace'
+        env = dict(os.environ, FREEINK_RECORD_TRACE=str(trace))
+        exe = build("Picco", "FREEINK_DEVICE_PICCO", "test_picco.cpp", root / 'picco')
+        for panel in ("yrd", "depg", "opm", "unknown"):
+            subprocess.run([str(exe), panel], check=True)
+        subprocess.run([str(exe), 'se0400'], check=True, env=env)
+        exe = build("Sticky", "FREEINK_DEVICE_STICKY", "test_sticky_ssd2677.cpp", root / 'sticky')
+        subprocess.run([str(exe)], check=True, env=env)
+        subprocess.run([str(exe), "no-old-plane"], check=True, env=env)
+        # SE0400, Sticky and Sticky no-old-plane on SDK ebbd3f59a.
+        check_trace(trace, 1734668, 'e8850598bc27b80514a9a81f8a5e792177f3949930a1dea0155917b8240ed47f')

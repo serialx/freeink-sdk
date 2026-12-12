@@ -10,6 +10,7 @@ enum class Board {
   XteinkX4,
   XteinkX4Pro,
   Sticky,
+  OnePage,
   WsEpaper397,
   MetalioEInk4,
   XteinkX4Classic,
@@ -36,6 +37,7 @@ inline ActiveProfile ACTIVE;
 constexpr uint32_t MAX_FRAMEBUFFER_BYTES = 60000;
 inline void selectDevice(Board) {}
 inline bool isMetalioEInk4() { return ACTIVE.board == Board::MetalioEInk4; }
-inline bool isX4Classic() { return false; }
+inline bool isX4Classic() { return ACTIVE.board == Board::XteinkX4Classic; }
+inline bool isX4Pro() { return ACTIVE.board == Board::XteinkX4Pro; }
 inline bool isPicco() { return ACTIVE.board == Board::Picco; }
 }  // namespace BoardConfig

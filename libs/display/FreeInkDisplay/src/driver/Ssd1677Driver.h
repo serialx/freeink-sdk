@@ -13,6 +13,9 @@
 
 #include "PanelDriver.h"
 #include "Ssd1677Probe.h"
+#if !CONFIG_IDF_TARGET_ESP32C3 && (FREEINK_DRIVER_SSD1677 || FREEINK_DRIVER_SSD2677)
+#include "X4ProTextAa.h"
+#endif
 
 namespace freeink {
 
