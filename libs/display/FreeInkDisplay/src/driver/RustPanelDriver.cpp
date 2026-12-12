@@ -1071,7 +1071,12 @@ void RustPanelDriver::setReaderRefresh(bool reading) {
 #if FREEINK_DRIVER_UC8179 || FREEINK_DRIVER_UC8279_X4
 static void x4ImageGrayLevels(uint32_t, BoardConfig::Board, uint8_t, uint8_t[4]) {}
 #endif
-static void a4ImageGrayLevels(uint8_t[4]) {}
+static void a4ImageGrayLevels(uint8_t levels[4]) {
+  levels[0] = 0;
+  levels[1] = 87;
+  levels[2] = 168;
+  levels[3] = 255;
+}
 
 void RustPanelDriver::imageGrayLevels(uint8_t levels[4]) const {
   PanelDriver::imageGrayLevels(levels);

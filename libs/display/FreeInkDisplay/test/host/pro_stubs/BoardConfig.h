@@ -26,7 +26,7 @@ struct ActiveProfile {
     int8_t sclk = 12, mosi = 11, cs = 13, dc = 18, rst = 14, busy = 6, powerEnable = -1;
   } display;
   struct {
-    int8_t miso = 40;
+    int8_t miso = 40, cs = 7, sclk = 12, mosi = 11;
   } sd;
   Board board = Board::FREEINK_TEST_BOARD;
   DisplayController displayController = DisplayController::SSD1677;

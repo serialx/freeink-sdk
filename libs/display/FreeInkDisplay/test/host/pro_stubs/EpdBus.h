@@ -69,6 +69,13 @@ class EpdBus {
   bool transaction = false;
   unsigned waits = 0, refreshes = 0, powerOns = 0;
   uint8_t interval = 0;
+#ifdef FREEINK_DEVICE_EEGO_A4
+  unsigned busyPollsPerRefresh = 0, powerOffs = 0, deepSleeps = 0, panelSettings = 0;
+  mutable unsigned busyPolls = 0;
+  uint8_t vcom = 0;
+  std::vector<uint8_t> oldAtPrevRefresh, newAtPrevRefresh, lut23, lut24;
+  std::vector<std::vector<uint8_t>> lut20s;
+#endif
   size_t lutBytes = 0;
   std::vector<uint8_t> oldPlane, newPlane, oldAtRefresh, newAtRefresh, lastBank, lastBwBank, rawRegisters;
   void capture() {
@@ -108,6 +115,16 @@ class EpdBus {
   void cmd(uint8_t c) {
     assert(!transaction);
     capture();
+#ifdef FREEINK_DEVICE_EEGO_A4
+    if (c == 0x00) ++panelSettings;
+    if (c == 0x02) ++powerOffs;
+    if (c == 0x07) ++deepSleeps;
+    if (c == 0x12) {
+      oldAtPrevRefresh = oldAtRefresh;
+      newAtPrevRefresh = newAtRefresh;
+      busyPolls = busyPollsPerRefresh;
+    }
+#endif
     if (c == 0x04) ++powerOns;
     if (c == 0x12) {
       ++refreshes;
@@ -135,10 +152,16 @@ class EpdBus {
     data(b);
   }
   void cmdData(uint8_t c, const uint8_t* p, uint16_t n) {
+#ifdef FREEINK_DEVICE_EEGO_A4
+    if (c == 0x82) vcom = p[0];
+    if (c == 0x23) lut23.assign(p, p + n);
+    if (c == 0x24) lut24.assign(p, p + n);
+    if (c == 0x20) lut20s.emplace_back(p, p + n);
+#endif
     cmd(c);
     data(p, n);
   }
-  void reset(uint16_t = 0) {}
+  void reset(uint16_t ms = 0) { delay(ms); }
   void waitBusy(BusyPolarity polarity, const char* tag) {
     busyWaitPolarities.push_back(polarity);
     waitBusy(tag);
@@ -167,7 +190,15 @@ class EpdBus {
     ++waits;
   }
   bool stuck = false;
-  bool isBusy() const { return stuck || (!writes.empty() && writes.back().command == 0x80); }
+  bool isBusy() const {
+#ifdef FREEINK_DEVICE_EEGO_A4
+    if (busyPolls) {
+      --busyPolls;
+      return true;
+    }
+#endif
+    return stuck || (!writes.empty() && writes.back().command == 0x80);
+  }
   EpdPins pins() const { return {}; }
   void setBusyWaitHooks(void (*)(), void (*)()) {}
   void setBusyWaitSliceHook(bool (*)(int8_t, uint8_t)) {}
@@ -187,6 +218,19 @@ class EpdBus {
       std::fputc(write.command, file);
       traceLength(file, write.bytes.size());
       if (!write.bytes.empty()) std::fwrite(write.bytes.data(), 1, write.bytes.size(), file);
+    }
+    if (std::getenv("FREEINK_TRACE_TIMING")) {
+      for (const auto& write : writes) {
+        traceLength(file, write.transactions);
+        traceLength(file, write.elapsedMs);
+      }
+      traceLength(file, busyWaitWriteCounts.size());
+      for (auto count : busyWaitWriteCounts) traceLength(file, count);
+      for (auto ms : busyWaitElapsedMs) traceLength(file, ms);
+      traceLength(file, fakeDelayMs);
+#ifdef FREEINK_TEST_M5
+      traceLength(file, readyPolls);
+#endif
     }
     std::fclose(file);
   }
