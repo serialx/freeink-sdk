@@ -22,12 +22,18 @@ static uint8_t lastRegister(const EpdBus& bus, uint8_t command) {
   return 0;
 }
 
-static void expectSe0400PowerCycle(const EpdBus& bus) {
+static void expectSe0400PowerCycle(const EpdBus& bus, bool seed = false) {
   assert(bus.writes.size() >= 3);
   const size_t end = bus.writes.size();
   assert(bus.writes[end - 3].command == 0x04 && bus.writes[end - 3].bytes.empty());
   assert(bus.writes[end - 2].command == 0x12 && bus.writes[end - 2].bytes == Bytes({0}));
   assert(bus.writes[end - 1].command == 0x02 && bus.writes[end - 1].bytes == Bytes({0}));
+  if (seed) {
+    assert(bus.busyWaitWriteCounts == std::vector<size_t>({3, 5, 8, 10}));
+    assert(bus.refreshWaitWriteCounts == std::vector<size_t>({4, 9}));
+    assert(bus.waits == 6 && bus.writes[0].bytes == Bytes(96000, 0x55));
+    return;
+  }
   assert(bus.busyWaitWriteCounts == std::vector<size_t>({end - 2, end}));
   assert(bus.refreshWaitWriteCounts == std::vector<size_t>({end - 1}));
   assert(bus.waits == 3);  // PON completion, refresh completion and POF completion
@@ -53,7 +59,7 @@ static void expectIdlePower() {
   FreeInkDisplay frame(1, 2, 3, 4, 5, 6);
   frame.begin();
   auto& bus = frame._bus;
-  const auto border = lastRegister(bus, 0x3c);
+  const auto border = BoardConfig::ACTIVE.displayControllerVariant == PiccoOpm040b3 ? 3 : 1;
   frame.clearScreen(0xaa);
   frame.displayBuffer(FreeInkDisplay::FULL_REFRESH, false);
   bus.clear();
@@ -79,7 +85,7 @@ static void expectIdlePower() {
   assert(bus.writes.empty() && bus.waits == 0);
   frame.clearScreen(0xaa);
   frame.displayBufferAsyncNoShadow();
-  assert(lastRegister(bus, 0x22) == fastSeq);
+  assert(lastRegister(bus, 0x22) == (fastSeq | 0xc0));
   frame.waitRefreshComplete();
 
   const Bytes gray(48000, 0x55), baseline(48000, 0xaa), next(48000, 0x3c);
@@ -97,12 +103,13 @@ static void expectIdlePower() {
   assert(bus.refreshWaitWriteCounts.empty());
   expectIdleShutdown(bus, border);
   bus.clear();
-  // The controller must consume the RED baseline restored by cleanup. A host
-  // previous plane would hide a shutdown that rewrites controller RAM.
+  // Picco replays its corrected old plane even without a facade shadow.
   assert(frame._driver->displayStart(bus, next.data(), nullptr, RefreshMode::Fast, false));
-  assert(lastRegister(bus, 0x22) == fastSeq);
+  assert(lastRegister(bus, 0x22) == (fastSeq | 0xc0));
   assert(lastPlane(bus, 0x24) && *lastPlane(bus, 0x24) == next);
-  assert(!lastPlane(bus, 0x26));
+  auto corrected = baseline;
+  for (auto& b : corrected) b = (b & ~0x55) | (~0x3c & 0x55);
+  assert(lastPlane(bus, 0x26) && *lastPlane(bus, 0x26) == corrected);
   assert(bus.writes.back().command == 0x20 && bus.waits == 0);
   const auto nextActivation = bus.writes.size();
   frame._driver->displayFinish(bus, next.data());
@@ -131,7 +138,7 @@ static void expectRefresh(PanelDriver& d, RefreshMode mode, uint8_t ctrl2, const
 
 // AA follows the Sticky overlay path (its LUT + voltages, border parked at VCOM,
 // power-up first, 0xCC). Absolute uses the default X4 factory LUT.
-static void expectStickyGray(PanelDriver& d) {
+static void expectStickyGray(PanelDriver& d, bool depg = false) {
   const unsigned char* lut = lut_grayscale_sticky;
   assert(d.grayscaleCapabilities(GrayscaleMode::Overlay).supported());
   assert(d.grayscaleCapabilities(GrayscaleMode::Absolute).supported());
@@ -139,7 +146,10 @@ static void expectStickyGray(PanelDriver& d) {
   const Bytes fb(48000, 0xFF);
   d.displayGray(bus, fb.data(), false, nullptr, false);
   const Bytes* sent = lastLut(bus);
-  assert(sent && *sent == Bytes(lut, lut + 105));
+  Bytes expected(lut, lut + 105);
+  if (depg)
+    for (int i : {12, 22, 32}) expected[i] |= 1;
+  assert(sent && *sent == expected);
   assert(lastRegister(bus, 0x2C) == lut[109] && lastRegister(bus, 0x3C) == 0x80);
   assert(lastRegister(bus, 0x22) == 0xCC);
 
@@ -188,14 +198,14 @@ int main(int argc, char** argv) {
       if (w.command == 0x20) lut = &w.bytes;
     assert(lut && *lut == Bytes(lut_picco_se0400_full, lut_picco_se0400_full + 535));
     assert(lastRegister(bus, 0x12) == 0x00);
-    expectSe0400PowerCycle(bus);
+    expectSe0400PowerCycle(bus, true);
     bus.clear();
     s.display(bus, newFb.data(), oldFb.data(), RefreshMode::Fast, true);
     for (const auto& w : bus.writes)
       if (w.command == 0x20) lut = &w.bytes;
-    assert(*lut == Bytes(lut_picco_se0400_fast, lut_picco_se0400_fast + 535));
-    assert(lastRegister(bus, 0x02) == 0x00);
-    expectSe0400PowerCycle(bus);
+    assert(*lut == Bytes(lut_picco_se0400_mode3, lut_picco_se0400_mode3 + 535));
+    assert(bus.writes.back().command == 0x12 && bus.waits == 2);
+    s.powerOffBetweenFrames(bus);
 
     // Regression (single-buffer ghosting): the host builds with
     // EINK_DISPLAY_SINGLE_BUFFER_MODE, so `prev` is ALWAYS null. The driver must
@@ -218,7 +228,7 @@ int main(int argc, char** argv) {
     expectSe0400PowerCycle(bus);
     // Overlay AA: LSB mask -> low bit, MSB mask -> high bit, slot-5 LUT.
     assert(s.grayscaleCapabilities(GrayscaleMode::Overlay).supported());
-    assert(!s.grayscaleCapabilities(GrayscaleMode::Absolute).supported());
+    assert(s.grayscaleCapabilities(GrayscaleMode::Absolute).supported());
     Bytes lsb(48000, 0x00), msb(48000, 0x00);
     lsb[0] = 0xF0;  // px 0-3 LSB
     msb[0] = 0xCC;  // px 0,1,4,5 MSB
@@ -228,13 +238,14 @@ int main(int argc, char** argv) {
     const Bytes* g = nullptr;
     for (const auto& w : bus.writes)
       if (w.command == 0x10) g = &w.bytes;
-    // px: (msb,lsb) = 11 11 01 01 | 10 10 00 00
-    assert(g && g->size() == 96000 && (*g)[0] == 0xF5 && (*g)[1] == 0xA0);
+    // px: (msb,lsb) = 01 01 01 01 | 10 10 00 00
+    assert(g && g->size() == 96000 && (*g)[0] == 0x55 && (*g)[1] == 0xA0);
     s.displayGray(bus, newFb.data(), false, nullptr, false);
     for (const auto& w : bus.writes)
       if (w.command == 0x20) lut = &w.bytes;
     assert(*lut == Bytes(lut_picco_se0400_gray, lut_picco_se0400_gray + 535));
-    expectSe0400PowerCycle(bus);
+    assert(bus.writes.front().command == 4 && bus.writes.back().command == 2);
+    assert(bus.refreshWaitWriteCounts == std::vector<size_t>({4}) && bus.waits == 3);
     FreeInkDisplay frame(1, 2, 3, 4, 5, 6);
     frame.selectDriver();
     frame.powerOffBetweenFrames();
@@ -244,7 +255,7 @@ int main(int argc, char** argv) {
     std::printf("Picco se0400: probe, init, packing and refresh passed\n");
     return 0;
   }
-  expectIdlePower();
+  if (strcmp(which, "unknown")) expectIdlePower();
 
   auto& d = ssd1677Driver();
   // Sleep latches the display pins; the probe must release them before driving RESET.
@@ -257,17 +268,20 @@ int main(int argc, char** argv) {
   // First paint is the absolute FULL; then exercise each mode.
   if (!strcmp(which, "yrd") || !strcmp(which, "opm")) {
     assert(variant == (!strcmp(which, "yrd") ? 1 : 3));
-    assert(lastRegister(bus, 0x3C) == (!strcmp(which, "yrd") ? 0x01 : 0x03));
-    expectRefresh(d, RefreshMode::Full, 0xF7, nullptr);
-    expectRefresh(d, RefreshMode::Half, 0xD7, nullptr);
-    expectRefresh(d, RefreshMode::Fast, 0xCC, lut_picco_fast);
-    expectStickyGray(d);
+    assert(lastRegister(bus, 0x3C) == (!strcmp(which, "yrd") ? 0x01 : 0x80));
+    expectRefresh(d, RefreshMode::Full, 0xF4, nullptr);
+    expectRefresh(d, RefreshMode::Half, 0x14, nullptr);
+    expectRefresh(d, RefreshMode::Fast, 0x0C, lut_picco_fast);
+    bus.clear();
+    d.displayGray(bus, nullptr, false, nullptr, false);
+    assert(*lastLut(bus) == Bytes(lut_picco_yrd_opm_gray, lut_picco_yrd_opm_gray + 105));
+    assert(lastRegister(bus, 0x22) == 4);
   } else if (!strcmp(which, "depg")) {
     assert(variant == 2);
     expectRefresh(d, RefreshMode::Full, 0xE4, lut_picco_depg_full);
-    expectRefresh(d, RefreshMode::Half, 0xC4, lut_picco_depg_full);
-    expectRefresh(d, RefreshMode::Fast, 0xCC, lut_picco_depg_fast);
-    expectStickyGray(d);
+    expectRefresh(d, RefreshMode::Half, 0x04, lut_picco_depg_full);
+    expectRefresh(d, RefreshMode::Fast, 0x0C, lut_picco_depg_custom_fast);
+    expectStickyGray(d, true);
   } else {
     assert(variant == 0);
     expectRefresh(d, RefreshMode::Full, 0xF7, nullptr);

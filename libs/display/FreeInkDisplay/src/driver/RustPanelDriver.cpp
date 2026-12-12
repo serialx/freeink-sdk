@@ -245,6 +245,14 @@ const char* waitTag(uint32_t tag) {
       return " CMD_AUTO_WRITE_BW_RAM";
     case XP_DISPLAY_TAG_SSD_AUTO_RED:
       return " CMD_AUTO_WRITE_RED_RAM";
+    case XP_DISPLAY_TAG_SSD_OPM_FILL:
+      return "Picco OPM auto fill";
+    case XP_DISPLAY_TAG_SSD_OPM_WHITE:
+      return "Picco OPM initial white";
+    case XP_DISPLAY_TAG_SSD_PICCO_GRAY:
+      return "picco gray";
+    case XP_DISPLAY_TAG_SSD_TEXT:
+      return "SSD1677 one-pass text AA";
     case XP_DISPLAY_TAG_SSD_REFRESH:
       return "refresh";
     case XP_DISPLAY_TAG_SSD_GRAY_POWER_ON:
@@ -471,6 +479,14 @@ XpDisplayBus busTable(BusContext& ctx) {
 #endif
             }
 #if defined(SSD1677_PROBE_DEBUG) && SSD1677_PROBE_DEBUG && FREEINK_DRIVER_SSD1677
+            if (event == XP_DISPLAY_DIAG_SSD_RAM) {
+              esp_rom_printf("[SSD1677] RAM 0x%02x %u B: 00=%u FF=%u first=%02x mid=%02x src=%s\n", unsigned(a & 255),
+                             unsigned(b), unsigned(c), unsigned(d), unsigned(a >> 8 & 255), unsigned(a >> 16 & 255),
+                             (a >> 24) ? "piccoOld" : "facade");
+            }
+            if (event == XP_DISPLAY_DIAG_SSD_LUT) {
+              esp_rom_printf("[SSD1677] LUT vs0=%02x tp0=%02x vcom=%02x\n", unsigned(a), unsigned(b), unsigned(c));
+            }
             if (event == XP_DISPLAY_DIAG_SSD_REFRESH) {
               static constexpr const char* modes[] = {"FULL", "HALF", "FAST"};
               if (a >= sizeof(modes) / sizeof(modes[0])) return;

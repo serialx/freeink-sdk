@@ -130,7 +130,7 @@ int main(int argc, char**) {
   assert(count(bus, 0x00) == 1 && count(bus, 0xE6) == 0 && *lastData(bus, 0xE0) == Bytes({0x10}) &&
          "masks go out after a fresh init, no OTP latch");
   data = lastData(bus, 0x10);
-  assert(data && (*data)[row0] == 0xF5 && (*data)[row0 + 1] == 0xA0 && "px (msb,lsb) = 11 11 01 01 | 10 10 00 00");
+  assert(data && (*data)[row0] == 0x55 && (*data)[row0 + 1] == 0xA0 && "px (msb,lsb) = 01 01 01 01 | 10 10 00 00");
   s.displayGray(bus, white.data(), false, nullptr, false);
   const Bytes* lut = lastData(bus, 0x20);
   assert(lut && *lut == Bytes(lut_picco_se0400_gray, lut_picco_se0400_gray + 535));

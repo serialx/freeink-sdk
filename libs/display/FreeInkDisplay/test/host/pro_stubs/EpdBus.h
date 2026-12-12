@@ -47,6 +47,9 @@ class EpdBus {
       if (_bus) {
         assert(_bus->transaction);
         _bus->capture();
+#ifdef FREEINK_SSD_ORACLE
+        _bus->frames.push_back(_bus->writes.back().bytes.size());
+#endif
         _bus->transaction = false;
         _bus = nullptr;
       }
@@ -138,6 +141,9 @@ class EpdBus {
   void data(const uint8_t* p, uint16_t n) {
     assert(!transaction);
     ++writes.back().transactions;
+#ifdef FREEINK_SSD_ORACLE
+    frames.push_back(writes.back().bytes.size() + n);
+#endif
     writes.back().bytes.insert(writes.back().bytes.end(), p, p + n);
     capture();
   }
@@ -167,7 +173,13 @@ class EpdBus {
     data(p, n);
     writes.back().combined = true;
   }
+#ifdef FREEINK_SSD_ORACLE
+  std::vector<size_t> frames, resets;
+  bool busy = false;
+  void reset(uint16_t = 0) { resets.push_back(writes.size()); }
+#else
   void reset(uint16_t ms = 0) { delay(ms); }
+#endif
   void waitBusy(BusyPolarity polarity, const char* tag) {
     busyWaitPolarities.push_back(polarity);
     waitBusy(tag);
@@ -199,6 +211,9 @@ class EpdBus {
     refreshWaitElapsedMs.push_back(fakeDelayMs);
     ++waits;
   }
+#ifdef FREEINK_SSD_ORACLE
+  bool isBusy() const { return busy; }
+#else
   bool stuck = false;
   bool isBusy() const {
 #ifdef FREEINK_DEVICE_EEGO_A4
@@ -209,6 +224,7 @@ class EpdBus {
 #endif
     return stuck || (!writes.empty() && writes.back().command == 0x80);
   }
+#endif
   EpdPins pins() const { return {}; }
   void setBusyWaitHooks(void (*)(), void (*)()) {}
   void setBusyWaitSliceHook(bool (*)(int8_t, uint8_t)) {}

@@ -1,0 +1,106 @@
+{
+  "XteinkX4/1677/normal": [
+    3873953,
+    "1e19218b539374574b56815d89cc10e6494095fb6419b13fc7ea71dd49b7f959"
+  ],
+  "XteinkX4/1677/oom": [
+    3873953,
+    "1e19218b539374574b56815d89cc10e6494095fb6419b13fc7ea71dd49b7f959"
+  ],
+  "XteinkX4Pro/1677/normal": [
+    3827790,
+    "42cb4831decf2c2571bd7a0f879b01e77c94980489ac67fc431eecf06706f5c5"
+  ],
+  "XteinkX4Pro/1677/oom": [
+    3873953,
+    "9a35bea0bac242d2288622658a6cae2b3cc6f5d11e1084c5beef6e3b1294b711"
+  ],
+  "XteinkX4Classic/1677/normal": [
+    3827790,
+    "a6e50677e329e1d1436970559c758111cb98e0791da71a64dab2d38ffb1de5a6"
+  ],
+  "XteinkX4Classic/1677/oom": [
+    3873953,
+    "1e19218b539374574b56815d89cc10e6494095fb6419b13fc7ea71dd49b7f959"
+  ],
+  "WsEpaper397/1677/normal": [
+    3874268,
+    "9d94b1afe6497fdd140680c6bbf99fa63379f15e4592ddbd346777943c4b4676"
+  ],
+  "WsEpaper397/1677/oom": [
+    3874268,
+    "9d94b1afe6497fdd140680c6bbf99fa63379f15e4592ddbd346777943c4b4676"
+  ],
+  "OnePage/1677/normal": [
+    4017178,
+    "87fb0d79cf47dc1df2120071b349ed790ec6839395573d7e06b50f8ccd3225c9"
+  ],
+  "OnePage/1677/oom": [
+    4017178,
+    "87fb0d79cf47dc1df2120071b349ed790ec6839395573d7e06b50f8ccd3225c9"
+  ],
+  "MetalioEInk4/1677/normal": [
+    4675078,
+    "7b110041d70be0e8d51f8afd13257a277cce8e9351c942d3914861813cf75336"
+  ],
+  "MetalioEInk4/1677/oom": [
+    4578195,
+    "edc137cfbc60d3c2355abdf0ac1e821bb5061a4e4863814828c0175646d23ae4"
+  ],
+  "Sticky/1677/normal": [
+    3827739,
+    "e3ca9b072597a5d01282f3b1c4af7555146b2fe54356cb81196a43807c044119"
+  ],
+  "Sticky/1677/oom": [
+    3874015,
+    "a9705ffde13248f1d96d136f64db963ad15996ef73353141ddf9577b90555b72"
+  ],
+  "Sticky/2677/normal": [
+    2612187,
+    "985740ca5d2a5e1995ada0c12b5be5b2bdb04fdfc2b809b7efa983dd6e0db0b1"
+  ],
+  "Sticky/2677/oom": [
+    2120647,
+    "9dcaf61274eef5e1a8095ed56e8be82ecc31d037c837771c92b1419edb8a1955"
+  ],
+  "Picco/yrd/normal": [
+    3014760,
+    "2b604f087c078ffcafdc46d8e8e172e4d00e6f79c24201b3801210ba69dfba0e"
+  ],
+  "Picco/yrd/oom": [
+    2286254,
+    "fc2886481df0889f1c13b4121195ba3fd1e758deea3a9618cdb4997615355a6c"
+  ],
+  "Picco/depg/normal": [
+    2892798,
+    "a073eba3cc17494d23d271d915c964fe6068d628b83e5adfc6978a162cfed41a"
+  ],
+  "Picco/depg/oom": [
+    2359198,
+    "086bfb2fb9ebe170f52f88de45c7d8a3770a9f00484009a6c53b6426fa00884b"
+  ],
+  "Picco/opm/normal": [
+    3112634,
+    "65f2156fe6b4ff068fc03279a4e9164d446f641ff77cb80c963dbbfaa4af4818"
+  ],
+  "Picco/opm/oom": [
+    2287494,
+    "0e148249bac10bb1f3ea33a724af322e87a88f5f7237cca5bb764c1cf9fa0bc1"
+  ],
+  "Picco/unknown/normal": [
+    3874023,
+    "1ee55efb14fda789fa80f775bde3fe424c0c3778e4b274813a28b361c783ac26"
+  ],
+  "Picco/unknown/oom": [
+    3874023,
+    "1ee55efb14fda789fa80f775bde3fe424c0c3778e4b274813a28b361c783ac26"
+  ],
+  "Picco/2677/normal": [
+    3001008,
+    "d788d42f99ca6d11544372da9d02a1d55889c4521853dfd3a516219e34004f96"
+  ],
+  "Picco/2677/oom": [
+    2614498,
+    "783c1ea0ede2f8c6143a2a384618f3433fa9dd6ee6f592667a8dc040855e88dd"
+  ]
+}
