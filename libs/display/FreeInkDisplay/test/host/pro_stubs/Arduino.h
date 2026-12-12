@@ -7,12 +7,21 @@
 #define HIGH 1
 #define PROGMEM
 #define pgm_read_byte(p) (*(p))
+inline unsigned long measurementMs;
 inline unsigned long millis() {
   static unsigned long t;
-  return ++t;
+  return ++t + measurementMs;
 }
 inline unsigned long fakeDelayMs;
-#ifdef FREEINK_TEST_C3_TIMING
+#ifdef FREEINK_TEST_X4_TRACE
+inline bool textReady = false;
+inline int digitalRead(int) {
+  const bool ready = textReady;
+  textReady = false;
+  return ready ? HIGH : 0;
+}
+inline void delay(unsigned long ms) { fakeDelayMs += ms; }
+#elif defined(FREEINK_TEST_C3_TIMING)
 inline unsigned fakeOneMsDelays;
 inline void delay(unsigned long ms) {
   fakeDelayMs += ms;

@@ -50,7 +50,7 @@ def compile_test(root, source, macros, facade=False):
                '-Wno-unused-function', '-DARDUINO=1', *['-D'+m for m in macros],
                '-I'+str(root), '-I'+str(root / 'include'), '-I'+str(HERE),
                '-I'+str(READER / 'rust/crates/xp-ffi/include'), str(source),
-               str(root / 'src/driver/RustPanelDriver.cpp'), str(root / 'src/driver/Ssd1677Probe.cpp')]
+               str(root / 'src/driver/RustPanelDriver.cpp'), str(root / 'src/driver/UcVcom.cpp'), str(root / 'src/driver/Ssd1677Probe.cpp')]
     if facade:
         command.append(str(root / 'src/FreeInkDisplay.cpp'))
     if sys.platform == "darwin":

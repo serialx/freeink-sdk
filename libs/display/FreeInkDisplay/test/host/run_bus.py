@@ -31,11 +31,33 @@ inline void (*isr)() = nullptr;
 inline unsigned long millis() { return nowUs / 1000; }
 inline void delay(unsigned long ms) { nowUs += ms * 1000; }
 inline void delayMicroseconds(unsigned us) { nowUs += us; }
-inline int digitalRead(int) {
+inline int cs = HIGH, dc = HIGH, mosi = LOW, modeMosi = OUTPUT;
+inline unsigned selections = 0, clocks = 0, command = 0, samples = 0;
+inline bool monitorRead = false, invalidRead = false;
+inline int digitalRead(int pin) {
+  if (monitorRead && pin == 1) {
+    invalidRead |= cs != LOW || modeMosi != INPUT_PULLUP || dc != HIGH || samples >= 8;
+    return (0x35 >> (7 - (samples++ % 8))) & 1;
+  }
   return nowUs >= busyStartUs && nowUs < busyEndUs ? busyLevel : !busyLevel;
 }
-inline void digitalWrite(int, int) {}
-inline void pinMode(int pin, int mode) { if (pin == 5) busyMode = mode; }
+inline void digitalWrite(int pin, int value) {
+  if (!monitorRead) return;
+  if (pin == 3) dc = value;
+  if (pin == 1) mosi = value;
+  if (pin == 2) {
+    cs = value;
+    if (value == LOW) ++selections;
+  }
+  if (pin == 0 && value == HIGH) {
+    invalidRead |= cs != LOW;
+    if (clocks++ < 8) {
+      invalidRead |= dc != LOW || modeMosi != OUTPUT;
+      command = (command << 1) | mosi;
+    }
+  }
+}
+inline void pinMode(int pin, int mode) { if (pin == 5) busyMode = mode; if (pin == 1) modeMosi = mode; }
 inline int digitalPinToInterrupt(int pin) { return pin; }
 inline void attachInterrupt(int, void (*fn)(), int) { isr = fn; }
 inline void detachInterrupt(int) { isr = nullptr; }

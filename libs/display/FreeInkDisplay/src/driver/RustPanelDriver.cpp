@@ -20,6 +20,9 @@ extern "C" uint32_t xp_display_platform_increment(uint32_t* value) {
   return __atomic_add_fetch(value, 1u, __ATOMIC_ACQ_REL);
 }
 
+#if FREEINK_DRIVER_UC8279C
+#include "UcVcom.h"
+#endif
 #include "Uc8179Driver.h"
 #include "Uc8279X4Driver.h"
 namespace freeink {
@@ -857,7 +860,25 @@ void RustPanelDriver::begin(EpdBus& bus) {
   invoke(&bus, r);
   afterPanelBegin(bus);
 }
+#if FREEINK_DRIVER_UC8279C
+void RustPanelDriver::afterPanelBegin(EpdBus& bus) {
+  if (controller_ != XP_DISPLAY_UC8279C_A4) return;
+  auto voltage = request(XP_DISPLAY_OP_SET_VCOM);
+  voltage.arg = ucVcomFromHistory(0x32);
+  invoke(&bus, voltage);
+}
+void RustPanelDriver::refreshVcom(EpdBus& bus) {
+  if (controller_ != XP_DISPLAY_UC8279C_A4 || !(invoke(&bus, XP_DISPLAY_OP_REFRESH_VCOM) & XP_DISPLAY_RESULT_COMMITTED))
+    return;
+  ucRecordVcomReading(bus, ucvcom::A4_WINDOW);
+  auto voltage = request(XP_DISPLAY_OP_SET_VCOM);
+  voltage.mode = 1;
+  voltage.arg = ucVcomFromHistory(0x32);
+  invoke(&bus, voltage);
+}
+#else
 void RustPanelDriver::afterPanelBegin(EpdBus&) {}
+#endif
 void RustPanelDriver::deepSleep(EpdBus& bus) { invoke(&bus, XP_DISPLAY_OP_SLEEP); }
 void RustPanelDriver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) {
   auto r = request(XP_DISPLAY_OP_DISPLAY);

@@ -35,6 +35,13 @@ int main(int argc, char** argv) {
   EpdBus bus;
   bus.begin({0, 1, 2, 3, 4, 5}, 20000000, BusyPolarity::ActiveLowReady);
   assert(busyMode == INPUT_PULLUP);
+  // VCOM read holds CS across the command and MOSI turnaround.
+  monitorRead = true;
+  uint8_t reading = 0;
+  bus.readHalfDuplex(0x81, &reading, 1);
+  monitorRead = false;
+  assert(!invalidRead && cs == HIGH && selections == 1 && clocks == 16 && samples == 8);
+  assert(command == 0x81 && reading == 0x35);
   bus.setBusyWaitHooks(beginWait, endWait);
   if (hooked) bus.setBusyWaitSliceHook(slice);
 

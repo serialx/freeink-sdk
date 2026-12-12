@@ -50,6 +50,9 @@ class RustPanelDriver : public PanelDriver {
   void grayscaleRevert(EpdBus& bus, const uint8_t* fb) override;
   void requestResync(uint8_t passes) override;
   void skipInitialResync() override;
+#if FREEINK_DRIVER_UC8279C
+  void refreshVcom(EpdBus& bus) override;
+#endif
   void setReaderRefresh(bool reading) override;
   void imageGrayLevels(uint8_t levels[4]) const override;
 #if FREEINK_DRIVER_UC8279C

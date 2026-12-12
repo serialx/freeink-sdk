@@ -143,19 +143,31 @@ class EpdBus {
     busyWaitPolarities.push_back(polarity);
     waitBusy(tag);
   }
+  uint8_t reading = 0;
+  unsigned long runMs = 9400;
+  void readHalfDuplex(uint8_t command, uint8_t* data, uint16_t length) {
+    assert(command == 0x81 && length == 1);
+    *data = reading;
+    writes.push_back({command, {reading}, 1});
+  }
   void waitBusy(const char* = nullptr) {
+    if (!writes.empty() && writes.back().command == 0x80) measurementMs += runMs;
     assert(!transaction);
     busyWaitWriteCounts.push_back(writes.size());
     busyWaitElapsedMs.push_back(fakeDelayMs);
     ++waits;
   }
   void waitRefreshComplete(const char* = nullptr) {
+#ifdef FREEINK_TEST_X4_TRACE
+    textReady = !stuck;
+#endif
     assert(!transaction);
     refreshWaitWriteCounts.push_back(writes.size());
     refreshWaitElapsedMs.push_back(fakeDelayMs);
     ++waits;
   }
-  bool isBusy() const { return false; }
+  bool stuck = false;
+  bool isBusy() const { return stuck || (!writes.empty() && writes.back().command == 0x80); }
   EpdPins pins() const { return {}; }
   void setBusyWaitHooks(void (*)(), void (*)()) {}
   void setBusyWaitSliceHook(bool (*)(int8_t, uint8_t)) {}
