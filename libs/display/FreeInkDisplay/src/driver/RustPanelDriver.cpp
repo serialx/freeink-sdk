@@ -1108,7 +1108,12 @@ bool RustPanelDriver::displayGrayscaleBaseStart(EpdBus& bus, const uint8_t* fb, 
   return invoke(&bus, r) & XP_DISPLAY_RESULT_ASYNC;
 }
 #endif
-static void a4ImageGrayLevels(uint8_t[4]) {}
+static void a4ImageGrayLevels(uint8_t levels[4]) {
+  levels[0] = 0;
+  levels[1] = 87;
+  levels[2] = 168;
+  levels[3] = 255;
+}
 
 void RustPanelDriver::imageGrayLevels(uint8_t levels[4]) const {
   PanelDriver::imageGrayLevels(levels);

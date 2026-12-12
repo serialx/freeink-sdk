@@ -8,10 +8,11 @@
 #define PROGMEM
 #define pgm_read_byte(p) (*(p))
 inline unsigned long measurementMs;
-inline unsigned long millis() {
+inline unsigned long& fakeMillis() {
   static unsigned long t;
-  return ++t + measurementMs;
+  return t;
 }
+inline unsigned long millis() { return ++fakeMillis() + measurementMs; }
 inline unsigned long fakeDelayMs;
 #ifdef FREEINK_TEST_X4_TRACE
 inline bool textReady = false;
@@ -35,7 +36,18 @@ inline int digitalRead(int) {
 }
 #else
 inline void delay(unsigned long ms) { fakeDelayMs += ms; }
+#ifdef FREEINK_TEST_M5
+#define OUTPUT 1
+#define INPUT 0
+inline void pinMode(int, int) {}
+inline unsigned readyPolls = 0;
+inline int digitalRead(int) {
+  ++readyPolls;
+  return HIGH;
+}
+#else
 inline int digitalRead(int) { return 0; }
+#endif
 #endif
 
 #define LOW 0
