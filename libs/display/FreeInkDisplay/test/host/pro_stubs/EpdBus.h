@@ -77,7 +77,7 @@ class EpdBus {
   unsigned busyPollsPerRefresh = 0, powerOffs = 0, deepSleeps = 0, panelSettings = 0;
   mutable unsigned busyPolls = 0;
   uint8_t vcom = 0;
-  std::vector<uint8_t> oldAtPrevRefresh, newAtPrevRefresh, lut23, lut24;
+  std::vector<uint8_t> oldAtPrevRefresh, newAtPrevRefresh, lut21, lut22, lut23, lut24;
   std::vector<std::vector<uint8_t>> lut20s;
 #endif
   size_t lutBytes = 0;
@@ -165,6 +165,8 @@ class EpdBus {
   void cmdData(uint8_t c, const uint8_t* p, uint16_t n) {
 #ifdef FREEINK_DEVICE_EEGO_A4
     if (c == 0x82) vcom = p[0];
+    if (c == 0x21) lut21.assign(p, p + n);
+    if (c == 0x22) lut22.assign(p, p + n);
     if (c == 0x23) lut23.assign(p, p + n);
     if (c == 0x24) lut24.assign(p, p + n);
     if (c == 0x20) lut20s.emplace_back(p, p + n);
@@ -184,11 +186,20 @@ class EpdBus {
     busyWaitPolarities.push_back(polarity);
     waitBusy(tag);
   }
+  enum class WaitResult { Complete, Missing, Stuck };
+  WaitResult result = WaitResult::Complete;
+  unsigned reads = 0, failAt = 0;
+  WaitResult waitActiveLow(const char* tag, uint16_t missing, uint16_t timeout) {
+    assert(timeout > missing);
+    waitBusy(BusyPolarity::ActiveLow, tag);
+    if (result == WaitResult::Missing) fakeMillis() += missing;
+    return result;
+  }
   uint8_t reading = 0;
   unsigned long runMs = 9400;
   void readHalfDuplex(uint8_t command, uint8_t* data, uint16_t length) {
     assert(command == 0x81 && length == 1);
-    *data = reading;
+    *data = ++reads == failAt ? 0 : reading;
     writes.push_back({command, {reading}, 1});
     writes.back().combined = true;
   }

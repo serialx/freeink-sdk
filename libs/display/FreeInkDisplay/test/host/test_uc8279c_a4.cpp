@@ -9,6 +9,7 @@
 
 #include "src/driver/Uc8279cA4Driver.h"
 #include "src/driver/UcVcom.h"
+#include "src/driver/RustPanelDriver.h"
 
 int main(int argc, char** argv) {
   assert(argc == 2);
@@ -69,6 +70,20 @@ int main(int argc, char** argv) {
   driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, true);
   assert(bus.oldAtRefresh == previous && "ordinary FAST diff lost its previous displayed frame");
   assert(bus.oldPlane == bus.newPlane);
+  // A changed run of gray dots is driven uniformly, without another pass.
+  const auto beforeDots = bus.refreshes;
+  const auto priorDots = bus.newAtRefresh;
+  bw[0] = bw[1] = 0xaa;
+  bw[96] = 0xff;
+  bw[97] = 0x55;
+  driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
+  assert(bus.refreshes == beforeDots + 1 && bus.interval == 0xd7);
+  assert(bus.oldAtRefresh[551 * 96] == 0x55 && bus.oldPlane == bus.newPlane);
+  assert(bus.oldAtRefresh[551 * 96 + 1] == 0x55);
+  // Re-driving the neighboring white line made dark popup ghosts on an older A4.
+  assert(bus.oldAtRefresh[550 * 96] == priorDots[550 * 96]);
+  assert(bus.oldAtRefresh[550 * 96 + 1] == priorDots[550 * 96 + 1]);
+  assert(bus.oldAtRefresh[551 * 96 + 2] == bw[2]);
   // The first book page after a non-book paint stays fast with a longer VCOM
   // record (and to-black drive); the next book page sends the stock table.
   driver.setReaderRefresh(true);
@@ -76,7 +91,6 @@ int main(int argc, char** argv) {
   assert(bus.interval == 0xd7 && bus.lut20s.back()[1] == 0x32 + 12 && bus.lut24[1] == 0x64);
   driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
   assert(bus.interval == 0xd7 && bus.lut20s.back()[1] == 0x32);
-  driver.setReaderRefresh(false);
   // Dark page: staying black gets 8 black frames, turning black ends with one
   // white frame. Light pages send the stock records.
   driver.setBackgroundHint(true);
@@ -85,14 +99,39 @@ int main(int argc, char** argv) {
   driver.setBackgroundHint(false);
   driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
   assert(bus.lut24[1] == 0x64 && bus.lut23[1] == 0x64 && bus.lut23[2] == 0x00);
+  driver.setReaderRefresh(false);
   driver.begin(bus);
 
   // Unknown glass after boot still gets a full first paint.
   driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
   assert(bus.interval == 0x97 && bus.lutBytes == 49);
 
+  // A progress tick holds unchanged black just like unchanged white, in both polarities.
+  for (bool dark : {false, true}) {
+    driver.setBackgroundHint(dark);
+    for (int tick = 0; tick < 3; ++tick) {
+      const auto previousFrame = bus.newAtRefresh;
+      bw[100 * 96 + 2] ^= 0x40;
+      driver.displayWindow(bus, bw.data(), nullptr, 16, 100, 8, 1, false);
+      assert(bus.oldAtRefresh == previousFrame && bus.oldPlane == bus.newPlane);
+      assert(bus.interval == 0xd7 && bus.lut24 == bus.lut21 && bus.lut24[1] == 0x24);
+      assert(bus.lut20s.back()[1] == (dark ? 37 : 36) && bus.lut22[1] == 0xa4);
+      assert(bus.lut23[1] == 0x64 && bus.lut23[2] == (dark ? 0x81 : 0x00));
+      assert(bus.oldAtRefresh != bus.newAtRefresh);
+    }
+    const auto commands = bus.writes.size();
+    driver.displayWindow(bus, bw.data(), nullptr, 16, 100, 8, 1, false);
+    driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
+    assert(bus.writes.size() == commands && "identical UI frames must not reach the panel");
+    bw[42] ^= 0x08;
+    driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
+    assert(bus.lut24 == bus.lut21 && bus.lut24[1] == 0x24 && bus.oldAtRefresh != bus.newAtRefresh);
+  }
+  driver.setBackgroundHint(false);
+
   // Menu moves do not acquire an independent periodic-full cadence.
   for (int move = 0; move < 20; ++move) {
+    bw[move] ^= 0x80;
     driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
     assert(bus.interval == 0xd7 && bus.lutBytes == 49 && "menu FAST request was promoted to FULL");
   }
@@ -135,6 +174,7 @@ int main(int argc, char** argv) {
     assert(bus.interval == 0x97 && bus.lutBytes == 49);
     assert(bus.oldAtRefresh == bus.newAtRefresh &&
            "complete refreshes must put every pixel on the flashing same-state records");
+    bw[0] ^= 1;
     driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
     assert(bus.interval == 0xd7 && bus.lutBytes == 49);
   }
@@ -277,10 +317,11 @@ int main(int argc, char** argv) {
            bus.newAtRefresh[physical0] == 0b00010000);
   }
   {
-    // A cleanup request runs stock's inverted page first, then the page.
+    // A cleanup request runs stock's inverted page first, then the page, then
+    // one more pass that re-drives the black.
     const auto before = bus.refreshes;
     gray3Page(page.data(), RefreshMode::Half);
-    assert(bus.refreshes == before + 2 && "cleanup page must show the inverted page, then the page");
+    assert(bus.refreshes == before + 3 && "cleanup page must show the inverted page, then the page twice");
   }
   {
     // A stashed base whose gray pass never runs still reaches the panel.
@@ -433,13 +474,13 @@ int main(int argc, char** argv) {
   driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
   assert(bus.interval == 0x97 && bus.lutBytes == 49);
   assert(bus.refreshes == wakeStart + 2 && "first paint after wake must drive inverse, then target");
+  bw[0] ^= 1;
   driver.display(bus, bw.data(), nullptr, RefreshMode::Fast, false);
   assert(bus.interval == 0xd7 && bus.lutBytes == 49);
   {
     // Idle is POWER_OFF only, not deep sleep: registers and both RAM planes
     // survive, and each subsequent paint is still a differential FAST refresh.
-    assert(bus.lut24.size() == 49 && bus.lut24[1] == 0x64 &&
-           "FAST must re-drive unchanged black pixels, matching stock");
+    assert(bus.lut24.size() == 49 && bus.lut24 == bus.lut21 && "UI must hold unchanged pixels");
     for (int turn = 0; turn < 3; ++turn) {
       const auto shown = bus.oldPlane, newPlane = bus.newPlane;
       const auto offs = bus.powerOffs, ons = bus.powerOns, sleeps = bus.deepSleeps;
@@ -546,6 +587,23 @@ int main(int argc, char** argv) {
     driver.display(bus, page.data(), nullptr, RefreshMode::Fast, false);
     assert(bus.refreshes > refreshesBefore);
   }
+  // A manual batch never mixes earlier history into its result.
+  auto& panel = static_cast<RustPanelDriver&>(driver);
+  const auto saved = fakeNvs::commits;
+  bus.reading = 0x44;
+  for (bus.failAt = 1; bus.failAt <= 3; ++bus.failAt) {
+    bus.reads = 0;
+    assert(panel.calibrateVcom(bus) == 0);
+    assert(bus.reads == bus.failAt && fakeNvs::commits == saved && bus.vcom == 0x3c);
+  }
+  bus.failAt = bus.reads = 0;
+  fakeNvs::failWrite = true;
+  assert(panel.calibrateVcom(bus) == 0);
+  assert(bus.reads == 3 && fakeNvs::commits == saved && bus.vcom == 0x3c);
+  bus.reads = 0;
+  fakeNvs::failWrite = false;
+  assert(panel.calibrateVcom(bus) == 0x44);
+  assert(bus.reads == 3 && fakeNvs::commits == saved + 1 && bus.vcom == 0x44);
   std::cout << "PASS: A4 FAST cadence, post-AA pixel transitions, retained baseline, explicit cleanup, four-gray and "
                "Gray3 wire encoding, refresh idle hook, stock power hold and wake, idle power-off, sleep-time VCOM refresh, Gray3 codes against "
                "a reference\n";

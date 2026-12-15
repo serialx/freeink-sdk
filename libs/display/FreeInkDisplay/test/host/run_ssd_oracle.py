@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare D11–D15 with FreeInk ebbd3f59a. Set FREEINK_SSD_NATIVE to its
+"""Compare D11–D15 with FreeInk f588436f2. Set FREEINK_SSD_NATIVE to its
 FreeInkDisplay directory to also rebuild and compare the native traces."""
 import hashlib
 import json
@@ -35,6 +35,13 @@ def build(root, board, device, native=None):
     for name in ("driver", "lut"):
         shutil.copytree(Path(native) / "src" / name, root / "src" / name, dirs_exist_ok=True)
     shutil.copytree(Path(native) / "include", root / "include", dirs_exist_ok=True)
+    # The fork permits only PSRAM for turn history. Simulate failure of
+    # upstream's second allocation too, so both drivers see no baseline.
+    driver = root / "src/driver/Ssd1677Driver.cpp"
+    fallback = "if (!_turnPrev) _turnPrev = static_cast<uint8_t*>(malloc(_bufferSize));"
+    source = driver.read_text()
+    assert source.count(fallback) == 1
+    driver.write_text(source.replace(fallback, ""))
     exe = root / "native"
     subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-DARDUINO=1",
                     *["-D" + flag for flag in flags], "-I" + str(root), "-I" + str(root / "include"),
@@ -63,7 +70,7 @@ def compare():
                             raise AssertionError(f"{key} byte {first}: expected {oracle[first:first+16].hex()}, "
                                                  f"got {actual[first:first+16].hex()}")
                     if [len(actual), hashlib.sha256(actual).hexdigest()] != expected[key]:
-                        raise AssertionError(f"{key} differs from ebbd3f59a")
+                        raise AssertionError(f"{key} differs from f588436f2")
                     print(f"PASS {key} {len(actual)} bytes")
 
 

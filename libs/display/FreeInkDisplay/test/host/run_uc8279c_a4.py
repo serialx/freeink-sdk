@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Compare full A4 transactions and wait positions with SDK ebbd3f59a."""
+"""Compare full A4 transactions and wait positions with SDK f588436f2."""
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,4 +16,10 @@ with tempfile.TemporaryDirectory(prefix="freeink-uc8279c-a4-") as directory:
         trace = root / f"a4-{failed_buffer}.trace"
         subprocess.run([exe, str(failed_buffer)], check=True,
                        env=dict(os.environ, FREEINK_RECORD_TRACE=str(trace), FREEINK_TRACE_TIMING="1"))
-        check_trace(trace, 17175843, '5815d58502d1600ebabe5fdd1126fb0c49a8eeed6fc51036fe3cd7d96bdaede4')
+        check_trace(trace, 19086720, 'b8a9bf2f3353acfae21602ed6fb96e32f186b96d95ff81dcea60132819568b05')
+
+    shutil.copy2(HERE / "a4_nvs.h", root / "nvs.h")
+    subprocess.run([os.getenv("CXX", "c++"), "-std=c++20", "-DARDUINO=1", "-DFREEINK_DEVICE_EEGO_A4=1",
+                    "-I" + str(root), "-I" + str(root / "src"), "-I" + str(root / "include"),
+                    str(HERE / "test_a4_vcom.cpp"), str(root / "src/driver/UcVcom.cpp"), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
