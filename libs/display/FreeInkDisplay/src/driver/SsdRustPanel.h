@@ -21,6 +21,14 @@ class BufferedSsd final : public RustPanelDriver {
     if (packed) invoke(&bus, XP_DISPLAY_OP_SSD2677_INIT);
     text.allocate(enabled, g.widthBytes, g.height);
     text.setHoldGray(!packed && classic);
+#if FREEINK_DEVICE_X4PRO
+    stockText = !packed && BoardConfig::isX4Pro();
+#ifdef FREEINK_SSD1677_CONFIG
+    stockText &= !FREEINK_SSD1677_CONFIG().textAaLut;
+#endif
+    text.setPassHoldsGray(stockText);
+    policy.reset();
+#endif
     image = restoreOwed = false;
     if (packed) {
       invoke(&bus, XP_DISPLAY_OP_SSD2677_HISTORY);
@@ -79,7 +87,14 @@ class BufferedSsd final : public RustPanelDriver {
       auto r = request(XP_DISPLAY_OP_SSD_TEXT_BEGIN);
       r.data = fb;
       r.arg = static_cast<uint32_t>(fallback);
+#if FREEINK_DEVICE_X4PRO
+      r.mode = stockText && text.onPanel();
+      if (r.mode && fallback != RefreshMode::Fast) policy.requestClean();
+#endif
       if (invoke(&bus, r)) {
+#if FREEINK_DEVICE_X4PRO
+        if (stockText) policy.gcDone();
+#endif
         text.invalidate();
         restoreOwed = false;
       }
@@ -116,7 +131,13 @@ class BufferedSsd final : public RustPanelDriver {
 
   void displayGray(EpdBus& bus, const uint8_t* fb, bool off, const unsigned char* lut, bool factory) override {
     if (!text.active()) return RustPanelDriver::displayGray(bus, fb, off, lut, factory);
-    if (!text.compose()) {
+    TextPass pass = TextPass::Normal;
+#if FREEINK_DEVICE_X4PRO
+    const bool window = text.windowActive();
+    const auto page = window ? TextPagePolicy::Page::Normal : policy.next();
+    if (stockText) pass = TextPagePolicy::pass(page);
+#endif
+    if (!text.compose(pass)) {
       restore(bus, true, true);
       text.invalidate();
       invoke(&bus, XP_DISPLAY_OP_SSD_TEXT_FAILED);
@@ -136,8 +157,31 @@ class BufferedSsd final : public RustPanelDriver {
     r.data_len = sizeof(source);
     r.flags = off;
     r.arg = text.holdsGray() || text.windowActive();
+#if FREEINK_DEVICE_X4PRO
+    if (stockText) {
+      static constexpr const uint8_t* tables[] = {kTextSsd1677Normal, kTextSsd1677First, kTextSsd1677Periodic,
+                                                 kTextSsd1677Clean};
+      r.lut = tables[static_cast<unsigned>(page)];
+      r.lut_len = 110;
+      source.finish = [](void* ctx, int32_t, int32_t, int32_t, int32_t) {
+        auto& self = *static_cast<BufferedSsd*>(ctx);
+        const auto page = self.text.windowActive() ? TextPagePolicy::Page::Normal : self.policy.next();
+        int doses[4];
+        textProfileDoses(ultrachip::profiles[static_cast<unsigned>(page)], doses);
+        self.text.finish(doses[0], doses[1], doses[2], doses[3]);
+      };
+      source.context = this;
+      source.mask = [](void* ctx, uint8_t* mask) { static_cast<BufferedSsd*>(ctx)->text.writeGrayMask(mask); };
+    }
+#endif
     restoreOwed = false;
-    if (!invoke(&bus, r)) text.invalidate();
+    if (!invoke(&bus, r)) {
+      text.invalidate();
+      return;
+    }
+#if FREEINK_DEVICE_X4PRO
+    if (stockText && !window) policy.shown(page);
+#endif
   }
 
   bool canUpdateGrayscaleWindow() const override {
@@ -207,6 +251,10 @@ class BufferedSsd final : public RustPanelDriver {
     restore(bus, !prev && readsRed(mode));
     text.invalidate();
   }
+#if FREEINK_DEVICE_X4PRO
+  TextPagePolicy policy;
+  bool stockText = false;
+#endif
   X4ProTextAa text;
   const bool packed;
   bool reader = false;

@@ -951,7 +951,7 @@ void FreeInkDisplay::displayWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t 
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
 #if FREEINK_DRIVER_UC8279C
   invertWindow = _inverted && _driver == &uc8279cA4Driver();
-#elif FREEINK_DRIVER_UC8279_X4
+#elif FREEINK_DRIVER_UC8279_X4 && (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC)
   invertWindow = _inverted && _driver == &uc8279X4Driver();
 #endif
 #if FREEINK_DRIVER_UC8179
@@ -1359,7 +1359,7 @@ uint8_t FreeInkDisplay::calibrateVcom() {
   if (_driver != &a4) return 0;
   DisplayPmLock pmLock;
   syncPendingAsync();
-  return a4.calibrateVcom(_bus);
+  return static_cast<RustPanelDriver&>(a4).calibrateVcom(_bus);
 }
 #endif
 

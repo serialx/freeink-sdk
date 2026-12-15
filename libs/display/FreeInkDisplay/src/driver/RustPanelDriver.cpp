@@ -14,6 +14,9 @@
 
 #include <cstdlib>
 
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC
+#include "../lut/X4ProTextAaLuts.h"
+#endif
 #include "Ssd1677Driver.h"
 #include "Uc8253X3Driver.h"
 extern "C" uint32_t xp_display_platform_increment(uint32_t* value) {
@@ -251,6 +254,10 @@ const char* waitTag(uint32_t tag) {
       return "Picco OPM initial white";
     case XP_DISPLAY_TAG_SSD_PICCO_GRAY:
       return "picco gray";
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC
+    case XP_DISPLAY_TAG_SSD_TURN:
+      return " turn table";
+#endif
     case XP_DISPLAY_TAG_SSD_TEXT:
       return "SSD1677 one-pass text AA";
     case XP_DISPLAY_TAG_SSD_REFRESH:
@@ -437,6 +444,14 @@ XpDisplayBus busTable(BusContext& ctx) {
           [](void* p, uint8_t v) { digitalWrite(context(p).bus->pins().rst, v); },
           [](void* p) -> uint8_t { return digitalRead(context(p).bus->pins().busy); },
           [](void* p, uint32_t polarity, uint32_t tag) {
+#if FREEINK_DRIVER_UC8279C
+            if (tag == XP_DISPLAY_TAG_A4_REFRESH || tag == XP_DISPLAY_TAG_A4_POWER_ON ||
+                tag == XP_DISPLAY_TAG_A4_POWER_OFF) {
+              const bool refresh = tag == XP_DISPLAY_TAG_A4_REFRESH;
+              context(p).bus->waitActiveLow(waitTag(tag), refresh ? 1200 : 150, refresh ? 3000 : 1000);
+              return;
+            }
+#endif
             context(p).bus->waitBusy(static_cast<BusyPolarity>(polarity), waitTag(tag));
           },
 #if FREEINK_DRIVER_UC8253_X3 || FREEINK_DRIVER_SSD1677 || FREEINK_DRIVER_UC8279 || FREEINK_DRIVER_UC8179 || \
@@ -880,6 +895,9 @@ static bool usesVcomHistory(uint32_t controller) {
 #endif
 void RustPanelDriver::begin(EpdBus& bus) {
   auto r = request(XP_DISPLAY_OP_BEGIN);
+#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC
+  if (controller_ == XP_DISPLAY_SSD1677) r.arg = BoardConfig::isX4Pro() || BoardConfig::isX4Classic();
+#endif
 #if FREEINK_DEVICE_X4 && CONFIG_IDF_TARGET_ESP32C3
   if (BoardConfig::usesUltraChipX4BandPath()) r.flags |= XP_DISPLAY_FLAG_RESIDENT_SOURCE;
 #endif
@@ -905,7 +923,12 @@ void RustPanelDriver::refreshVcom(EpdBus& bus) {
   // X4 powers on at the current history voltage before the measurement.
   if (!a4) afterPanelBegin(bus);
   if (!(invoke(&bus, XP_DISPLAY_OP_REFRESH_VCOM) & XP_DISPLAY_RESULT_COMMITTED)) return;
-  ucRecordVcomReading(bus, a4 ? ucvcom::A4_WINDOW : ucvcom::X4_WINDOW);
+  if (a4) {
+    uint8_t value = 0;
+    if (!bus.isBusy() && ucvcom::measureA4(bus, value, false)) ucvcom::record(value);
+  } else {
+    ucRecordVcomReading(bus, ucvcom::X4_WINDOW);
+  }
   auto voltage = request(XP_DISPLAY_OP_SET_VCOM);
   voltage.mode = 1;
   voltage.arg = ucVcomFromHistory(a4 ? 0x32 : 0x14);
@@ -913,6 +936,27 @@ void RustPanelDriver::refreshVcom(EpdBus& bus) {
 }
 #else
 void RustPanelDriver::afterPanelBegin(EpdBus&) {}
+#endif
+#if FREEINK_DRIVER_UC8279C
+uint8_t RustPanelDriver::calibrateVcom(EpdBus& bus) {
+  uint8_t readings[3] = {};
+  bool valid = true;
+  for (int i = 2; i >= 0; --i) {
+    if (!(invoke(&bus, XP_DISPLAY_OP_REFRESH_VCOM) & XP_DISPLAY_RESULT_COMMITTED) || bus.isBusy() ||
+        !ucvcom::measureA4(bus, readings[i], true)) {
+      valid = false;
+      break;
+    }
+  }
+  auto voltage = request(XP_DISPLAY_OP_SET_VCOM);
+  if (valid && ucvcom::saveCalibration(readings)) {
+    voltage.arg = ucvcom::median3(readings[0], readings[1], readings[2]);
+  } else {
+    voltage.mode = 2;  // Reapply the active voltage even if history is unreadable.
+  }
+  invoke(&bus, voltage);
+  return voltage.arg;
+}
 #endif
 void RustPanelDriver::deepSleep(EpdBus& bus) { invoke(&bus, XP_DISPLAY_OP_SLEEP); }
 void RustPanelDriver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) {

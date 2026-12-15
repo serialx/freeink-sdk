@@ -61,6 +61,17 @@ constexpr TextWaveform kTextPeriodic = {{0x00, 0x06, 0x02, 0x06, 0x04, 0x01, 0x0
 constexpr TextWaveform kTextClean = {{0x00, 0x06, 0x02, 0x06, 0x04, 0x01, 0x00, 0x06, 0x02, 0x06, 0x02, 0x01},
                                      {{0x55, 0xAA}, {0x55, 0x12}, {0x55, 0x12}, {0xAA, 0x55}}};
 
+#if FREEINK_DEVICE_X4PRO
+// Let new strokes start one frame before erasing the previous page.
+// Gray B5 W1 limits the transient dark edge. White and black still get
+// 18 drive frames each, and gray's net dose remains +4 in 19 frames.
+constexpr TextWaveform kProNormal = {{0x00, 0x01, 0x04, 0x01, 0x0C, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01},
+                                     {{0x2A, 0x80}, {0x00, 0x00}, {0x58, 0x00}, {0x55, 0x00}}};
+// Same shift on periodic turns. Held white still gets W2 at frames 7-8.
+constexpr TextWaveform kProPeriodic = {{0x00, 0x01, 0x04, 0x01, 0x02, 0x01, 0x00, 0x0A, 0x01, 0x01, 0x00, 0x01},
+                                       {{0x2A, 0xA0}, {0x02, 0x00}, {0x58, 0x00}, {0x55, 0x40}}};
+#endif
+
 constexpr auto convert8179(const TextWaveform& waveform) {
   std::array<uint8_t, 5 * 42> rows{};
   for (unsigned row = 0; row < 5; ++row) {
@@ -75,6 +86,15 @@ constexpr auto convert8179(const TextWaveform& waveform) {
 }
 inline constexpr auto rows8179 =
     std::array{convert8179(kTextNormal), convert8179(kTextFirst), convert8179(kTextPeriodic), convert8179(kTextClean)};
+
+template <bool is8179>
+Page nextPage(Workspace& w) {
+  const Page page = w.policy.next();
+  if (!is8179 && BoardConfig::ACTIVE.displayControllerVariant == 0x68) {
+    return !w.aa.onPanel() || page == Page::Clean || page == Page::First ? Page::Clean : Page::Normal;
+  }
+  return page;
+}
 
 inline Workspace& workspace(void* ctx) { return *static_cast<Workspace*>(ctx); }
 
@@ -104,16 +124,24 @@ const UltraChipText& composer() {
       },
       [](void* ctx, uint8_t voltage, UltraChipSelectors* out) {
         auto& w = workspace(ctx);
-        const Page page = w.policy.next();
+        const Page page = nextPage<is8179>(w);
         if (!w.aa.compose(TextPagePolicy::pass(page))) return false;
         const auto index = static_cast<unsigned>(page);
         *out = {w.aa.low(), w.aa.high(), is8179 ? rows8179[index].data() : profiles[index],
                 TextPagePolicy::defaultVcom(page) ? voltage : TextPagePolicy::textVcom(voltage), page == Page::Clean};
+#if FREEINK_DEVICE_X4PRO
+        if (is8179 && BoardConfig::isX4Pro()) {
+          static constexpr auto normal = convert8179(kProNormal);
+          static constexpr auto periodic = convert8179(kProPeriodic);
+          if (page == Page::Normal) out->profile = normal.data();
+          if (page == Page::Periodic) out->profile = periodic.data();
+        }
+#endif
         return true;
       },
       [](void* ctx) {
         auto& w = workspace(ctx);
-        const Page page = w.policy.next();
+        const Page page = nextPage<is8179>(w);
         int doses[4];
         textProfileDoses(profiles[static_cast<unsigned>(page)], doses);
         w.aa.finish(doses[0], doses[1], doses[2], doses[3]);

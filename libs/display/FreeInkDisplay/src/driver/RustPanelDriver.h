@@ -52,6 +52,9 @@ class RustPanelDriver : public PanelDriver {
   void skipInitialResync() override;
 #if FREEINK_DRIVER_UC8279C || (defined(BOARD_HAS_PSRAM) && (FREEINK_DRIVER_UC8179 || FREEINK_DRIVER_UC8279_X4))
   void refreshVcom(EpdBus& bus) override;
+#if FREEINK_DRIVER_UC8279C
+  uint8_t calibrateVcom(EpdBus& bus);
+#endif
 #endif
 #if FREEINK_DRIVER_UC8179 || FREEINK_DRIVER_UC8279_X4
   bool grayRefreshInFlight() const override;
