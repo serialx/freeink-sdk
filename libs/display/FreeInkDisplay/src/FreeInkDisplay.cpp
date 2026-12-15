@@ -948,17 +948,23 @@ void FreeInkDisplay::displayWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t 
 #endif
   // These drivers keep the complete displayed OLD plane in controller RAM.
   bool invertWindow = false;
+#if FREEINK_BAND_ONLY && FREEINK_DRIVER_UC8279_X4
+  // The resident source supplies both planes in wire polarity.
+  const bool wireWindow = _driver == &uc8279X4Driver() && _bus.hasResidentSource();
+#else
+  constexpr bool wireWindow = false;
+#endif
 #ifdef EINK_DISPLAY_SINGLE_BUFFER_MODE
 #if FREEINK_DRIVER_UC8279C
   invertWindow = _inverted && _driver == &uc8279cA4Driver();
-#elif FREEINK_DRIVER_UC8279_X4 && (FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC)
+#elif FREEINK_DRIVER_UC8279_X4 && !FREEINK_BAND_ONLY
   invertWindow = _inverted && _driver == &uc8279X4Driver();
 #endif
 #if FREEINK_DRIVER_UC8179
   invertWindow |= _inverted && _driver == &uc8179Driver() && (BoardConfig::isX4Pro() || BoardConfig::isX4Classic());
 #endif
 #endif
-  if (_inversionDirty || (_inverted && !invertWindow)) {
+  if (_inversionDirty || (_inverted && !invertWindow && !wireWindow)) {
     displayBuffer(FAST_REFRESH, turnOffScreen);
     return;
   }

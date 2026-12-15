@@ -24,8 +24,8 @@ expected = {
     '68-failed': '127234451b56b144e1f155e09e36a7c82d1ae7994d503f7e25e7af2977efb1cd',
     '8179-classic': 'b29d2c87ca248c87017477e5a2baa74b4221a99776ada3ac9f7076613fe821a3',
     '68-classic': '1e2fcd138d8a276d4330a544b079703b6bd32e76507fbd32b5c89aedfac75fdb',
-    '8179-c3': 'af457f6aac77fa6743b1892da09cdae36d48ab654cd9cdb9593f7d7ddd93f220',
-    '68-c3': 'cd093c4de41d5e2f36ae89d1877feee3e59ce3c39746edcd4beea575d0fd2e25',
+    '8179-c3': 'a68457dda8b1f8d2f7fca98e256b07479402b048ab60ebac17835bcd6ed7426d',
+    '68-c3': '622fd8b9b700a45cfd3bdf8de8588d6d707d3d93a94c9e54d60f9839220fb081',
     'a4-a4': '2f245c71fdbff43a5eb241787faafca6ef273fec650a9baaf3c059ea97e9dd0e',
 }
 groups = [
@@ -47,8 +47,7 @@ with tempfile.TemporaryDirectory(prefix='ultrachip-') as directory:
         for folder in ('driver', 'lut'):
             shutil.copytree(Path(native) / 'src' / folder, ref / 'src' / folder, dirs_exist_ok=True)
     for flags, cases in groups:
-        # C3 retains the ebbd3f59a sequence until the band driver port.
-        compare_native = native and 'FREEINK_DEVICE_X4=1' not in flags
+        compare_native = bool(native)
         flags = flags + ['FREEINK_TEST_X4_TRACE=1']
         if compare_native:
             drivers = ['Uc8279cA4'] if 'TEST_A4' in flags else ['Uc8179', 'Uc8279X4']

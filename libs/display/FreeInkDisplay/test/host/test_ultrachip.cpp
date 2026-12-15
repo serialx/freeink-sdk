@@ -113,6 +113,31 @@ int main(int argc, char** argv) {
     }
   };
   page(7);
+  if (c3) {
+    auto window = [&](uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
+      auto before = bus.refreshes;
+      driver.displayWindow(bus, bw.data(), nullptr, x, y, w, h, false);
+      assert(bus.refreshes == before + 1);
+      trace(bus);
+    };
+    window(8, 9, 80, 20);  // No valid OLD yet.
+    driver.display(bus, bw.data(), nullptr, RefreshMode::Half, false);
+    trace(bus);
+    bw[401 * 100 + 95] ^= 0xff;
+    window(744, 399, 56, 81);
+    window(3, 0, 8, 1);
+    window(8, 0, 7, 1);
+    window(8, 0, 0, 1);
+    window(792, 479, 16, 1);
+    window(0, 479, 8, 2);
+    driver.requestResync(1);
+    window(8, 0, 8, 1);
+    for (auto& b : bw) b = ~b;
+    driver.display(bus, bw.data(), nullptr, RefreshMode::Half, false);
+    trace(bus);
+    bw[99] ^= 1;
+    window(792, 0, 8, 1);
+  }
   assert(TextPagePolicy::textVcom(0x10) == 0);
   assert(TextPagePolicy::textVcom(0x14) == 4);
   assert(TextPagePolicy::textVcom(0x28) == 0x18);
@@ -162,7 +187,26 @@ int main(int argc, char** argv) {
     driver.displayFinish(bus, bw.data());
     trace(bus);
   }
-  if (c3) return 0;
+  if (c3) {
+    gray(GrayscaleMode::Direct, RefreshMode::Half, false, false);
+    driver.displayWindow(bus, bw.data(), nullptr, 8, 9, 80, 20, false);
+    trace(bus);
+#ifdef FREEINK_TEST_BANDS
+    if (!is8179) {
+      // Interrupt NEW, then OLD. Only the latter has already driven a window.
+      for (int failure : {3, 9}) {
+        failBand = failure;
+        auto before = bus.refreshes;
+        driver.displayWindow(bus, bw.data(), nullptr, 8, 9, 80, 20, false);
+        assert(!failBand && bus.refreshes == before + (failure == 3 ? 1 : 2));
+        assert(bus.writes.back().command == 0x10 && bus.writes.back().bytes.size() == 60000);
+        assert(!std::memcmp(bus.writes.back().bytes.data() + 12000, bw.data(), bw.size()));
+        bus.clear();
+      }
+    }
+#endif
+    return 0;
+  }
   driver.setReaderRefresh(true);
   driver.beginGrayscale(bus, bw.data(), GrayscaleMode::Overlay, RefreshMode::Fast, false);
   driver.writeGrayscalePlaneStrip(bus, GrayPlane::Lsb, low.data(), 0, 80);
