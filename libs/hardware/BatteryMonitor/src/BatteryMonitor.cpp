@@ -73,8 +73,7 @@ bool readReg16(uint8_t addr, uint8_t reg, uint16_t& out) {
   ensureWire();
   TwoWire& w = gaugeWire();
 #if defined(ESP_PLATFORM) && FREEINK_DEVICE_X3
-  if (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8253 &&
-      (reg == BQ27220_STATE_OF_CHARGE || reg == BQ27220_CURRENT)) {
+  if (reg == BQ27220_STATE_OF_CHARGE || reg == BQ27220_CURRENT) {
     // Wire releases its RX buffer lock before read(). Keep these bytes local to this transaction.
     uint8_t bytes[2];
     size_t received = 0;
